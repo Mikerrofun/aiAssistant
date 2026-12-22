@@ -1,25 +1,18 @@
 import { create } from "zustand";
 import { makeId } from "@/shared/lib/id";
-import type { Task, TaskInput, TaskPriority, TaskStatus, VoiceDraftTask } from "./types";
+import type { Task, TaskInput, TaskPriority, TaskStatus } from "./types";
 
 interface TaskState {
   tasks: Task[];
-  voiceDraft: VoiceDraftTask[];
-  voiceRecordingSeconds: number;
   toggleTask: (id: string) => void;
   createTask: (input: TaskInput) => string;
   updateTask: (id: string, input: TaskInput) => void;
   setTaskStatus: (id: string, status: TaskStatus) => void;
   setPriority: (id: string, priority: TaskPriority) => void;
-  resetVoiceDraft: () => void;
-  updateVoiceDraft: (id: string, patch: Partial<VoiceDraftTask>) => void;
-  confirmVoiceDraft: () => number;
 }
 
-export const useTaskStore = create<TaskState>((set, get) => ({
+export const useTaskStore = create<TaskState>((set) => ({
   tasks: [],
-  voiceDraft: [],
-  voiceRecordingSeconds: 0,
   toggleTask: (id) => {
     set((state) => ({
       tasks: state.tasks.map((task) => {
@@ -100,43 +93,5 @@ export const useTaskStore = create<TaskState>((set, get) => ({
         task.id === id ? { ...task, priority, updatedAt: new Date().toISOString() } : task,
       ),
     }));
-  },
-  resetVoiceDraft: () => {
-    set({ voiceDraft: [], voiceRecordingSeconds: 0 });
-  },
-  updateVoiceDraft: (id, patch) => {
-    set((state) => ({
-      voiceDraft: state.voiceDraft.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)),
-    }));
-  },
-  confirmVoiceDraft: () => {
-    const selected = get().voiceDraft.filter((draft) => draft.selected && draft.projectId);
-    if (selected.length === 0) return 0;
-
-    const now = new Date().toISOString();
-    const created: Task[] = selected.map((draft) => ({
-      id: makeId("task"),
-      title: draft.title.trim(),
-      description: "",
-      projectId: draft.projectId,
-      dueDate: draft.dueDate,
-      dueTime: draft.dueTime || null,
-      dateApproximate: false,
-      priority: draft.priority,
-      status: "IN_PROGRESS",
-      reminder: "DAY_BEFORE",
-      reminderTime: null,
-      completedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    }));
-
-    set((state) => ({
-      tasks: [...created, ...state.tasks],
-      voiceDraft: [],
-      voiceRecordingSeconds: 0,
-    }));
-
-    return created.length;
   },
 }));

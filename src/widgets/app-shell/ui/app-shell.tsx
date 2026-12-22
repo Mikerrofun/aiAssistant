@@ -2,13 +2,10 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { installMockData } from "@/mock";
 import { isFocusedRoute } from "@/shared/config/navigation";
 import { BottomNav } from "./bottom-nav";
 import { QuickActionsSheet } from "./quick-actions-sheet";
 import { ScreenHeader } from "./screen-header";
-
-installMockData();
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";

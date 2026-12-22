@@ -6,8 +6,8 @@ import { cn } from "@/shared/lib/cn";
 
 export function DictationCta({
   href = "/voice",
-  title = "Диктовать задачу",
-  subtitle = "Можно назвать несколько задач",
+  title = "Надиктовать текст",
+  subtitle = "Голосом или текстом — итоговый транскрипт",
   className,
 }: {
   href?: string;

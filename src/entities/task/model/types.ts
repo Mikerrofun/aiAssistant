@@ -49,13 +49,3 @@ export interface TaskInput {
   reminder: TaskReminder;
   reminderTime?: string | null;
 }
-
-export interface VoiceDraftTask {
-  id: string;
-  selected: boolean;
-  title: string;
-  projectId: string | null;
-  dueDate: string;
-  dueTime?: string | null;
-  priority: TaskPriority;
-}
