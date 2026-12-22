@@ -1,6 +1,6 @@
 # Transcript agent — step plan 1: голос/текст → финальный транскрипт → Supabase
 
-Статус: **черновик на согласование**, реализация не начата.
+Статус: **реализовано** (ветка `TranscriptStep`); техническое описание — [`../feature/transcript-step.md`](../feature/transcript-step.md).
 Раздел: `docs/transcript-agent/` — только transcript agent (приём голоса/текста и финализация транскрипта), не весь ассистент.
 Опирается на `docs/MainPlan.md`, `docs/frontend/MAIN_FRONTEND_VISION.md` и исходное описание пайплайна Cleanup → Autofix → Validate → LLM.
 

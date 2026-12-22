@@ -16,6 +16,7 @@ docs/transcript-agent/
 ├── plan/                  # планы реализации по шагам
 │   └── transcript-step-plan.md   # step plan 1: голос/текст → финальный транскрипт → Supabase
 ├── feature/               # описание фичи: сценарии, входы/выходы, ограничения
+│   └── transcript-step.md        # срез 1: голос/текст → финальный транскрипт → Supabase
 └── refactoring/           # заметки и планы рефакторинга
 ```
 

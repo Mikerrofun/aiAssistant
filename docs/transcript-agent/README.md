@@ -7,7 +7,7 @@
 | Папка | Назначение | Сейчас |
 |---|---|---|
 | [`plan/`](plan/) | Планы реализации по шагам | [`transcript-step-plan.md`](plan/transcript-step-plan.md) — срез 1: голос/текст → финальный транскрипт → Supabase |
-| [`feature/`](feature/) | Описание фичи: сценарии, входы/выходы, ограничения, поведение при сбоях | Заглушка, см. [`feature/README.md`](feature/README.md) |
+| [`feature/`](feature/) | Описание фичи: устройство, контракты, потоки данных, ограничения, поведение при сбоях | [`feature/transcript-step.md`](feature/transcript-step.md) — срез 1: голос/текст → финальный транскрипт → Supabase |
 | [`refactoring/`](refactoring/) | Заметки и планы рефакторинга, техдолг, переносы кода | Заглушка, см. [`refactoring/README.md`](refactoring/README.md) |
 
 ## Границы
