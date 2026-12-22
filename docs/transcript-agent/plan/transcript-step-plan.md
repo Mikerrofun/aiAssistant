@@ -1,7 +1,8 @@
-# План бэкенда, срез 1: голос/текст → финальный транскрипт → Supabase
+# Transcript agent — step plan 1: голос/текст → финальный транскрипт → Supabase
 
 Статус: **черновик на согласование**, реализация не начата.
-Опирается на `docs/MainPlan.md`, `docs/frontend/FRONTEND.md` и исходное описание пайплайна Cleanup → Autofix → Validate → LLM.
+Раздел: `docs/transcript-agent/` — только transcript agent (приём голоса/текста и финализация транскрипта), не весь ассистент.
+Опирается на `docs/MainPlan.md`, `docs/frontend/MAIN_FRONTEND_VISION.md` и исходное описание пайплайна Cleanup → Autofix → Validate → LLM.
 
 ## 0. Главное по сравнению с прошлой версией
 

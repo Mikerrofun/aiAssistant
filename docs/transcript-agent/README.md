@@ -1,0 +1,18 @@
+# Transcript agent
+
+Раздел описывает **только transcript agent** — часть ассистента, которая принимает голос или текст, доводит его до финального транскрипта и сохраняет в БД. Разбор задач, проекты, proposals и остальной основной агент сюда не входят — для них будут свои папки в `docs/`.
+
+## Подпапки
+
+| Папка | Назначение | Сейчас |
+|---|---|---|
+| [`plan/`](plan/) | Планы реализации по шагам | [`transcript-step-plan.md`](plan/transcript-step-plan.md) — срез 1: голос/текст → финальный транскрипт → Supabase |
+| [`feature/`](feature/) | Описание фичи: сценарии, входы/выходы, ограничения, поведение при сбоях | Заглушка, см. [`feature/README.md`](feature/README.md) |
+| [`refactoring/`](refactoring/) | Заметки и планы рефакторинга, техдолг, переносы кода | Заглушка, см. [`refactoring/README.md`](refactoring/README.md) |
+
+## Границы
+
+- Вход: аудио с микрофона (Whisper-совместимый STT) или готовый текст.
+- Выход: финальный транскрипт после Cleanup → Autofix (Validate ⇄ fix) → LLM (self-repair) → Diff → Finalize, сохранённый в Supabase.
+- Связь с остальным приложением: только через HTTP API и таблицы `assistant_runs` / `assistant_context`; основной агент читает контекст позже.
+- Общая архитектура приложения — в [`../MainPlan.md`](../MainPlan.md), фронтенд — в [`../frontend/MAIN_FRONTEND_VISION.md`](../frontend/MAIN_FRONTEND_VISION.md).
