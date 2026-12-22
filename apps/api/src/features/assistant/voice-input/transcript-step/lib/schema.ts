@@ -1,12 +1,6 @@
 import { z } from "zod";
-
-export const DEFAULT_MAX_EDITS = 200;
-export const DEFAULT_MAX_EDIT_LENGTH = 2000;
-
-export type LlmEditSchemaLimits = {
-  maxEdits: number;
-  maxEditLength: number;
-};
+import { DEFAULT_MAX_EDIT_LENGTH, DEFAULT_MAX_EDITS } from "../config";
+import type { LlmEditSchemaLimits } from "../types";
 
 export function createLlmEditsSchema(limits: Partial<LlmEditSchemaLimits> = {}) {
   const maxEdits = limits.maxEdits ?? DEFAULT_MAX_EDITS;
@@ -21,8 +15,6 @@ export function createLlmEditsSchema(limits: Partial<LlmEditSchemaLimits> = {}) 
     edits: z.array(editSchema).max(maxEdits),
   });
 }
-
-export type LlmEditsResponse = z.infer<ReturnType<typeof createLlmEditsSchema>>;
 
 const TYPE_LABELS: Record<string, string> = {
   string: "строка",

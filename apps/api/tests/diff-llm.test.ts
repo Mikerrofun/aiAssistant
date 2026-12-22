@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { applyReplaceEdits } from "@/features/assistant/voice-input/lib/diff/apply-edits";
-import { checkResponse } from "@/features/assistant/voice-input/lib/llm/check-response";
-import { runLlmCleanup } from "@/features/assistant/voice-input/lib/llm";
-import type { ChatMessage } from "@/features/assistant/voice-input/model/types";
+import { applyReplaceEdits } from "@/features/assistant/voice-input/transcript-step/lib/apply-edits";
+import { checkResponse } from "@/features/assistant/voice-input/transcript-step/lib/check-response";
+import { runTranscriptStep } from "@/features/assistant/voice-input/transcript-step";
+import type { ChatMessage } from "@/features/assistant/voice-input/transcript-step/types";
 
 describe("applyReplaceEdits", () => {
   it("applies a unique replacement", () => {
@@ -87,10 +87,10 @@ describe("checkResponse", () => {
   });
 });
 
-describe("runLlmCleanup", () => {
+describe("runTranscriptStep", () => {
   it("returns accepted edits and captures usage and reasoning", async () => {
     let calls = 0;
-    const result = await runLlmCleanup({
+    const result = await runTranscriptStep({
       text: "привет мир",
       promptText: "system",
       callModel: async () => {
@@ -124,7 +124,7 @@ describe("runLlmCleanup", () => {
   it("keeps applied edits and repairs only rejected edits on updated text", async () => {
     const captured: ChatMessage[][] = [];
     let calls = 0;
-    const result = await runLlmCleanup({
+    const result = await runTranscriptStep({
       text: "привет мир",
       promptText: "system",
       callModel: async ({ messages }) => {
@@ -158,7 +158,7 @@ describe("runLlmCleanup", () => {
   });
 
   it("returns a partial result after the retry limit while retaining accepted changes", async () => {
-    const result = await runLlmCleanup({
+    const result = await runTranscriptStep({
       text: "фраза для очистки",
       promptText: "system",
       callModel: async () => ({
@@ -174,7 +174,7 @@ describe("runLlmCleanup", () => {
 
   it("reverts after three invalid responses", async () => {
     let calls = 0;
-    const result = await runLlmCleanup({
+    const result = await runTranscriptStep({
       text: "привет мир",
       promptText: "system",
       callModel: async () => {
@@ -193,7 +193,7 @@ describe("runLlmCleanup", () => {
   });
 
   it("reports unavailable when transport fails", async () => {
-    const result = await runLlmCleanup({
+    const result = await runTranscriptStep({
       text: "привет мир",
       promptText: "system",
       callModel: async () => {

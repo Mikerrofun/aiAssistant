@@ -1,16 +1,7 @@
-import type { AssistantCostBreakdown } from "@/features/assistant/models/types";
-import type { FinalizationResult, LlmEdit } from "../../model/types";
-import type { PipelineStats } from "./stats";
+import type { FinalizationResult } from "../../model/types";
+import type { FinalizeTranscriptInput } from "./types";
 
-export function finalizeTranscript(input: {
-  outcome: "ok" | "empty_text";
-  textBefore: string;
-  textAfter: string;
-  llmDiff: LlmEdit[] | null;
-  promptVersion: string | null;
-  costs: AssistantCostBreakdown;
-  stats: PipelineStats;
-}): FinalizationResult {
+export function finalizeTranscript(input: FinalizeTranscriptInput): FinalizationResult {
   return {
     outcome: input.outcome,
     textBefore: input.textBefore,

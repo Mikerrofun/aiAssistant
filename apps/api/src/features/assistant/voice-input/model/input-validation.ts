@@ -5,10 +5,9 @@ import {
   MAX_AUDIO_DURATION_MS,
   MAX_TEXT_LENGTH,
 } from "./config";
+import type { AudioMetaInput, AudioMetaValidationResult, InputValidationResult } from "./types";
 
-export type InputValidationResult =
-  | { ok: true; value: string }
-  | { ok: false; code: string; message: string };
+export type { AudioMetaInput, AudioMetaValidationResult, InputValidationResult } from "./types";
 
 export function validateTextInput(raw: unknown): InputValidationResult {
   if (typeof raw !== "string") {
@@ -29,11 +28,7 @@ export function isAllowedAudioMime(mimeType: string): boolean {
   return (ALLOWED_AUDIO_MIME_TYPES as readonly string[]).includes(base);
 }
 
-export function validateAudioMeta(input: {
-  mimeType: string;
-  size: number;
-  durationMs?: number;
-}): { ok: true } | { ok: false; code: string; message: string } {
+export function validateAudioMeta(input: AudioMetaInput): AudioMetaValidationResult {
   if (!isAllowedAudioMime(input.mimeType)) {
     return { ok: false, code: "invalid_audio", message: "Неподдерживаемый формат" };
   }

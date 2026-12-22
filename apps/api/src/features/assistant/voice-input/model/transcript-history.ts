@@ -1,6 +1,7 @@
 import { assistantRunsRepository } from "@/entities/assistant-run/api/assistant-runs.repository";
 import { AppError } from "@/shared/lib/errors";
-import { getMainAssistantOrThrow, type AcceptedRun } from "./process-run";
+import { getMainAssistantOrThrow } from "./process-run";
+import type { AcceptedRun } from "./types";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

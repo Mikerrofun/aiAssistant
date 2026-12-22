@@ -1,10 +1,6 @@
-import type { LlmEdit } from "../../model/types";
+import type { BuildRepairMessageInput } from "../types";
 
-export function buildRepairMessage(input: {
-  errors: string[];
-  currentText: string;
-  rejectedEdits?: LlmEdit[];
-}): string {
+export function buildRepairMessage(input: BuildRepairMessageInput): string {
   const list = input.errors.map((error) => `- ${error}`).join("\n");
   const rejected = input.rejectedEdits?.length
     ? `\nПравки, которые ещё нужно исправить:\n${JSON.stringify(input.rejectedEdits)}`

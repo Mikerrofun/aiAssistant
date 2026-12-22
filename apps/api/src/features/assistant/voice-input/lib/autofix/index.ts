@@ -1,16 +1,11 @@
 import { applyRulesById } from "../cleaner";
-import type { ValidationReport } from "./validate";
+import { AUTOFIX_MAX_PASSES } from "./config";
+import type { AutofixResult } from "./types";
 import { CRITERION_RULES } from "./criterion-rules";
 import { validate } from "./validate";
 
-export const AUTOFIX_MAX_PASSES = 3;
-
-export type AutofixResult = {
-  text: string;
-  passes: number;
-  appliedRules: string[];
-  validation: ValidationReport;
-};
+export { AUTOFIX_MAX_PASSES } from "./config";
+export type { AutofixResult, ValidationReport, ValidationViolation } from "./types";
 
 export function runAutofix(text: string, sourceLength: number): AutofixResult {
   let current = text;

@@ -1,22 +1,10 @@
-import type { LlmEdit } from "../../model/types";
-
-export type SkippedEditReason = "not_found" | "ambiguous" | "invalid";
-
-export type SkippedEdit = {
-  index: number;
-  inputPreview: string;
-  reason: SkippedEditReason;
-};
-
-export type ApplyEditsResult = {
-  text: string;
-  applied: number;
-  appliedEdits: LlmEdit[];
-  skipped: SkippedEdit[];
-};
+import { DIFF_INPUT_PREVIEW_LENGTH } from "../config";
+import type { ApplyEditsResult, LlmEdit, SkippedEdit } from "../types";
 
 function previewInput(input: string): string {
-  return input.length > 80 ? `${input.slice(0, 79)}…` : input;
+  return input.length > DIFF_INPUT_PREVIEW_LENGTH
+    ? `${input.slice(0, DIFF_INPUT_PREVIEW_LENGTH - 1)}…`
+    : input;
 }
 
 export function countOccurrences(haystack: string, needle: string): number {

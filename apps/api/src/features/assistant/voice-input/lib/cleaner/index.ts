@@ -1,11 +1,7 @@
 import { CLEANUP_RULES, CLEANUP_RULES_BY_ID, type CleanupRule } from "./rules";
+import type { ApplyRulesResult, CleanupResult } from "./types";
 
-export type ChangedRule = { id: string; charsDelta: number };
-
-export type CleanupResult = {
-  text: string;
-  changedRules: ChangedRule[];
-};
+export type { ChangedRule, CleanupResult } from "./types";
 
 export function runCleanup(text: string): CleanupResult {
   let current = text;
@@ -28,7 +24,7 @@ export function runCleanup(text: string): CleanupResult {
 export function applyRulesById(
   text: string,
   ruleIds: ReadonlySet<string>,
-): { text: string; appliedRules: string[] } {
+): ApplyRulesResult {
   let current = text;
   const applied: string[] = [];
 

@@ -1,9 +1,5 @@
-import type { LlmEdit } from "../../model/types";
-import { createLlmEditsSchema, formatZodIssues, type LlmEditSchemaLimits } from "./schema";
-
-export type CheckResponseResult =
-  | { ok: true; edits: LlmEdit[] }
-  | { ok: false; errors: string[] };
+import type { CheckResponseResult, LlmEdit, LlmEditSchemaLimits } from "../types";
+import { createLlmEditsSchema, formatZodIssues } from "./schema";
 
 function stripMarkdownFence(raw: string): string {
   const trimmed = raw.trim();

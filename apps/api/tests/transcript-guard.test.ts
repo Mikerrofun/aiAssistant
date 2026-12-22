@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkTranscriptGuard } from "@/features/assistant/voice-input/transcript-step";
-import { applyReplaceEdits } from "@/features/assistant/voice-input/lib/diff/apply-edits";
+import { applyReplaceEdits } from "@/features/assistant/voice-input/transcript-step/lib/apply-edits";
 
 describe("checkTranscriptGuard", () => {
   it("rejects changes that remove over 30 percent of the text", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runFinalization } from "@/features/assistant/voice-input/model/orchestrator";
+import { runFinalization } from "@/features/assistant/voice-input";
 import {
   TranscriptPipelineError,
   type FinalizationDeps,

@@ -21,20 +21,10 @@ import {
   buildPositionalAlternation,
 } from "../cleaner/speech-fillers";
 
-export const MAX_REMOVED_RATIO = 0.4;
+import { MAX_REMOVED_RATIO } from "./config";
+import type { ValidationReport, ValidationViolation } from "./types";
 
-export type ValidationViolation = {
-  criterion: string;
-  count: number;
-  samples: string[];
-  fixable: boolean;
-  severity: "error" | "warning";
-};
-
-export type ValidationReport = {
-  ok: boolean;
-  violations: ValidationViolation[];
-};
+export type { ValidationReport, ValidationViolation } from "./types";
 
 type ScanResult = { count: number; samples: string[] };
 
