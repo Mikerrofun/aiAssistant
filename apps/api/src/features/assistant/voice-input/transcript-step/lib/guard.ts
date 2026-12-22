@@ -1,13 +1,8 @@
-export const MIN_APPLIED_EDIT_RATIO = 0.7;
-export const MAX_TRANSCRIPT_LENGTH_DROP_RATIO = 0.3;
-export const MAX_UNIQUE_NUMBER_DROP_RATIO = 0.12;
-
-export type TranscriptGuardResult = {
-  ok: boolean;
-  errors: string[];
-  lengthDropRatio: number;
-  missingNumbers: string[];
-};
+import type { TranscriptGuardResult } from "../types";
+import {
+  MAX_TRANSCRIPT_LENGTH_DROP_RATIO,
+  MAX_UNIQUE_NUMBER_DROP_RATIO,
+} from "../config";
 
 function getUniqueNumbers(text: string): Set<string> {
   const searchable = text

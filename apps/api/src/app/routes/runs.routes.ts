@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { getDoneRun, listDoneRuns } from "@/features/voice-input/model/transcript-history";
+import { getDoneRun, listDoneRuns } from "@/features/assistant/voice-input/model/transcript-history";
 import { AppError } from "@/shared/lib/errors";
 
 const DEFAULT_LIMIT = 50;

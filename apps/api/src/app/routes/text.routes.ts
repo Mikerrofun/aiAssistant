@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { acceptTextInput } from "@/features/voice-input";
+import { acceptTextInput } from "@/features/assistant/voice-input";
 
 export function registerTextRoutes(app: FastifyInstance): void {
   app.post("/api/assistant/text-inputs", async (request, reply) => {

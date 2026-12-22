@@ -1,6 +1,6 @@
 import { AdapterError } from "@/shared/lib/errors";
 import { withRetry } from "@/shared/lib/retry";
-import type { SttAdapter } from "@/features/voice-input/model/types";
+import type { SttAdapter } from "@/features/assistant/voice-input/model/types";
 import { getSttConfig, type SttConfig } from "./config";
 
 const MIME_EXTENSIONS: Record<string, string> = {

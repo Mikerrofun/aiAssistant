@@ -1,0 +1,3 @@
+export const MIN_APPLIED_EDIT_RATIO = 0.7;
+export const MAX_TRANSCRIPT_LENGTH_DROP_RATIO = 0.3;
+export const MAX_UNIQUE_NUMBER_DROP_RATIO = 0.12;

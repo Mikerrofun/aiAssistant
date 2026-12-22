@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
-import { acceptVoiceInput } from "@/features/voice-input";
-import { validateAudioMeta } from "@/features/voice-input/model/input-validation";
+import { acceptVoiceInput } from "@/features/assistant/voice-input";
+import { validateAudioMeta } from "@/features/assistant/voice-input/model/input-validation";
 import { AppError } from "@/shared/lib/errors";
 
 export function registerVoiceRoutes(app: FastifyInstance): void {

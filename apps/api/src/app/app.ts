@@ -1,7 +1,7 @@
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import Fastify, { type FastifyInstance } from "fastify";
-import { MAX_AUDIO_BYTES } from "@/features/voice-input/model/config";
+import { MAX_AUDIO_BYTES } from "@/features/assistant/voice-input/model/config";
 import { getServerConfig } from "@/shared/lib/env";
 import { AppError } from "@/shared/lib/errors";
 import { registerModelsRoutes } from "./routes/models.routes";

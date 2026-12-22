@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { runFinalization } from "@/features/voice-input/model/orchestrator";
+import { runFinalization } from "@/features/assistant/voice-input/model/orchestrator";
 import {
   TranscriptPipelineError,
   type FinalizationDeps,
   type LlmCallModel,
-} from "@/features/voice-input/model/types";
+} from "@/features/assistant/voice-input/model/types";
 
 const prompt = { text: "Ты редактор", fileVersion: "3" };
 

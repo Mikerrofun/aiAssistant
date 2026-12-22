@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runCleanup } from "@/features/voice-input/lib/cleaner";
+import { runCleanup } from "@/features/assistant/voice-input/lib/cleaner";
 import {
   dEllipsis,
   dEmptyMarkers,
@@ -15,14 +15,14 @@ import {
   dSlashSpace,
   dStutter,
   dTruncated,
-} from "@/features/voice-input/lib/cleaner/defects";
+} from "@/features/assistant/voice-input/lib/cleaner/defects";
 import {
   fDehyphenate,
   fHardWraps,
   fHeadersFooters,
   fPageNumbers,
   fTocDots,
-} from "@/features/voice-input/lib/cleaner/file-artifacts";
+} from "@/features/assistant/voice-input/lib/cleaner/file-artifacts";
 import {
   mBlankLines,
   mEolBom,
@@ -30,13 +30,13 @@ import {
   mInvisible,
   mReplacementChar,
   mWhitespace,
-} from "@/features/voice-input/lib/cleaner/mechanical";
+} from "@/features/assistant/voice-input/lib/cleaner/mechanical";
 import {
   sElongated,
   sFillersAlways,
   sFillersDelimited,
   sPunctFix,
-} from "@/features/voice-input/lib/cleaner/speech";
+} from "@/features/assistant/voice-input/lib/cleaner/speech";
 
 describe("cleaner / mechanical", () => {
   it("normalizes BOM and line endings", () => {

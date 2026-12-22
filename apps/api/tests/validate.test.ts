@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { runAutofix } from "@/features/voice-input/lib/autofix";
-import { validate } from "@/features/voice-input/lib/autofix/validate";
+import { runAutofix } from "@/features/assistant/voice-input/lib/autofix";
+import { validate } from "@/features/assistant/voice-input/lib/autofix/validate";
 
 function criteria(text: string, sourceLength?: number): string[] {
   return validate(text, { sourceLength }).violations.map((violation) => violation.criterion);

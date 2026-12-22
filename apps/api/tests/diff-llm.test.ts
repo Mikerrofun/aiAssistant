@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { applyReplaceEdits } from "@/features/voice-input/lib/diff/apply-edits";
-import { checkResponse } from "@/features/voice-input/lib/llm/check-response";
-import { runLlmCleanup } from "@/features/voice-input/lib/llm";
-import type { ChatMessage } from "@/features/voice-input/model/types";
+import { applyReplaceEdits } from "@/features/assistant/voice-input/lib/diff/apply-edits";
+import { checkResponse } from "@/features/assistant/voice-input/lib/llm/check-response";
+import { runLlmCleanup } from "@/features/assistant/voice-input/lib/llm";
+import type { ChatMessage } from "@/features/assistant/voice-input/model/types";
 
 describe("applyReplaceEdits", () => {
   it("applies a unique replacement", () => {

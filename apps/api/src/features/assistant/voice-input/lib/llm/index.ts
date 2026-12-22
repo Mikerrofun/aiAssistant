@@ -1,5 +1,5 @@
 import type { LlmUsageTotals } from "@/features/assistant/models/types";
-import { checkTranscriptGuard, MIN_APPLIED_EDIT_RATIO } from "@/features/assistant/transcript-step/guard";
+import { checkTranscriptGuard, MIN_APPLIED_EDIT_RATIO } from "@/features/assistant/voice-input/transcript-step";
 import type { ChatMessage, LlmCallModel, LlmEdit } from "../../model/types";
 import { applyReplaceEdits } from "../diff/apply-edits";
 import { checkResponse } from "./check-response";
