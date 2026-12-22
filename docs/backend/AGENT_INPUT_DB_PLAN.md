@@ -8,7 +8,7 @@
 - Бэкенд — **отдельная папка `server/`** в корне репозитория со своим `package.json`, `tsconfig.json`, миграциями и тестами. `src/` — это только фронтенд Next.js; серверный код туда не добавляется.
 - Внутри `server/` — разделение **как в FSD**: `app` (HTTP) → `features` (сценарии) → `entities` (сущности и репозитории) → `shared`; внешние API — в `integrations`.
 - Этап называется **`features/voice-input`**: внутри основной оркестратор и подмодули `cleaner` → `autofix` → `llm` → `diff` → `finalize`, после чего результат сохраняется в БД.
-- БД — **Supabase (Postgres)**. Набор нужных переменных и ключей описан в `server/.env.example`; подключение к Supabase сделает пользователь позже.
+- БД — **Supabase (Postgres)**. Строка подключения уже приходит из окружения проекта: `DATABASE_URL` (`process.env.DATABASE_URL`), локально — из корневого `.env.development.local`. Сервер читает её напрямую, отдельная настройка не требуется; полный набор переменных и ключей — в `server/.env.example`.
 - **Модели не зашиты**: пользователь подключит свои. План задаёт только контракт адаптеров (Whisper-совместимый STT и OpenAI-совместимый LLM), параметры берутся из env.
 - Общий **`withRetry`** в `server/src/shared/lib/retry.ts`: 3 попытки, пауза 1 секунда. Обязательно используется для всех запросов к моделям (Whisper и маленькая LLM) и для любых других повторяемых операций.
 - LLM-этап: если ответ модели не прошёл проверку (не JSON, не прошёл схему, правки не применимы к тексту), **ошибка возвращается модели** (self-repair), до 3 обращений.
@@ -141,7 +141,7 @@ server/
 - `features/*` содержит сценарии; чистая логика (`cleaner`, `autofix/validate`, `diff`, `window`) не зависит от БД, сети и HTTP — тестируется без моков инфраструктуры.
 - `entities/*` — репозитории Drizzle: только запросы к своим таблицам, без пайплайна и HTTP.
 - `integrations/*` — обёртки внешних API; домен не знает деталей провайдера. Внутри каждого адаптера сетевой вызов обёрнут в `withRetry`.
-- `shared/lib/env.ts` читает env лениво (функции `getDatabaseUrl()`, `getSttConfig()`, `getLlmConfig()`), чтобы импорт модулей и запуск без ключей не падал.
+- `shared/lib/env.ts` читает env лениво (функции `getDatabaseUrl()` → `process.env.DATABASE_URL`, `getSttConfig()`, `getLlmConfig()`), чтобы импорт модулей и запуск без ключей не падал. В dev-скрипте `server` подгружается корневой `.env.development.local` (через `--env-file`/`dotenv`), в проде переменные приходят из окружения Vercel; свои `.env`-файлы в `server/` для этого не нужны.
 - Зависимости направлены вниз: `app → features → entities → shared`, `features → integrations`. Обратные импорты запрещены.
 - Фронтенд `src/` не импортирует `server/`; общение только по HTTP через `NEXT_PUBLIC_API_URL`.
 
@@ -532,7 +532,7 @@ export async function withRetry<T>(operation: () => Promise<T>, options?: RetryO
 
 ## 5. Supabase: данные, миграции, сид
 
-Подключение — через `DATABASE_URL` из Supabase (Project Settings → Database). Драйвер `pg` + Drizzle (`drizzle-orm/node-postgres`). Для миграций — прямое подключение (порт 5432), для рантайма допустим pooler (порт 6543, transaction mode); `sslmode=require`. Ключи `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` хранятся только в `server/.env`; в срезе используется `DATABASE_URL`, остальные — задел на Storage/Auth и в клиент не попадают. RLS в срезе не настраивается: доступ к БД идёт только с сервера, пользователь один.
+Подключение — через `DATABASE_URL`, которая уже задана в окружении проекта (локально лежит в корневом `.env.development.local`); код берёт её как `process.env.DATABASE_URL`. Драйвер `pg` + Drizzle (`drizzle-orm/node-postgres`, единый `Pool`). `sslmode=require` уже в строке подключения. Ключи `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` в срезе не нужны: в коде используется только `DATABASE_URL`, остальные остаются заделом на Storage/Auth и в клиент не попадают. RLS в срезе не настраивается: доступ к БД идёт только с сервера, пользователь один.
 
 Миграции: `pnpm --dir server db:generate` (drizzle-kit генерирует SQL в `server/drizzle/`, коммитится) и `pnpm --dir server db:migrate` (применяет SQL через `DATABASE_URL`) либо тот же SQL выполняется в Supabase SQL Editor. `pnpm --dir server db:seed` — идемпотентно.
 
@@ -702,14 +702,16 @@ CORS: разрешённые origin из `APP_ORIGINS` (по умолчанию 
 
 ## 9. `.env.example` — все нужные API и ключи
 
-`server/.env.example`:
+`server/.env.example` (в этом проекте `DATABASE_URL` уже задана в окружении — дублировать её не нужно; в примере она показана как формат для запуска `server/` вне v0):
 
 ```dotenv
 PORT=4000
 APP_ORIGINS=http://localhost:3000
 
-# Supabase (Project Settings → Database / API). Ключи только на сервере.
+# Supabase. В v0 и на Vercel DATABASE_URL приходит из окружения проекта (process.env.DATABASE_URL).
 DATABASE_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+
+# В срезе не используются; задел на Storage/Auth. Только сервер, никогда не в клиент.
 SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
@@ -733,7 +735,7 @@ LLM_JSON_MODE=json_object
 NEXT_PUBLIC_API_URL=http://localhost:4000
 ```
 
-Секреты не попадают в клиент, blueprint и репозиторий (`.env*` уже в `.gitignore`). Локально каждый файл копируется в `.env` и заполняется пользователем; без ключей импорт модулей не падает — ошибка конфигурации возникает только при реальном обращении.
+Секреты не попадают в клиент, blueprint и репозиторий (`.env*` уже в `.gitignore`). `DATABASE_URL` и `NEXT_PUBLIC_API_URL` уже доступны проекту через корневой `.env.development.local`, который dev-скрипт `server` подгружает сам. Остальные ключи (`STT_*`, `LLM_*`) добавляет пользователь позже; без них импорт модулей не падает — ошибка конфигурации возникает только при реальном обращении.
 
 ## 10. Тесты и проверка
 
@@ -754,7 +756,7 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
 ## 11. Порядок работ
 
 1. `server/` с нуля: `package.json`, `tsconfig.json`, Fastify-приложение, CORS, `/health`, `shared/lib/env.ts`, `shared/lib/errors.ts`.
-2. Схема Drizzle (4 таблицы + enum'ы), `drizzle.config.ts`, миграция, `seed.ts`. Подключение к Supabase и ключи — за пользователем.
+2. Схема Drizzle (4 таблицы + enum'ы), `drizzle.config.ts`, миграция, `seed.ts`. Подключение — по уже заданной `process.env.DATABASE_URL`.
 3. Репозитории `assistants`, `prompts`, `assistant-runs`, `assistant-context` (+ helper окна 20, `persist-run.ts`).
 4. Чистое ядро пайплайна с тестами: `cleaner` → `validate` → `autofix` → `diff` → `llm/check-response` + `finalize`.
 5. `shared/lib/retry.ts`, адаптеры STT и LLM, `runLlmCleanup` с self-repair, `orchestrator.ts`, use cases, роуты.
@@ -765,7 +767,7 @@ NEXT_PUBLIC_API_URL=http://localhost:4000
 ## 12. Решения по умолчанию
 
 1. **Расположение**: бэкенд целиком в `server/`; `src/` — только фронтенд. Связь — HTTP по `NEXT_PUBLIC_API_URL`.
-2. **Supabase**: пользователь подключает сам позже; план фиксирует переменные и схему. В срезе БД используется через `DATABASE_URL` + Drizzle.
+2. **Supabase**: строка подключения уже в окружении (`process.env.DATABASE_URL`); сервер читает её напрямую, ключи `SUPABASE_*` в срезе не используются. Схема и миграции — как в §5.
 3. **Модели**: пользователь задаёт свои через env; адаптеры используют OpenAI-совместимые HTTP-контракты (`/audio/transcriptions` для STT и `/chat/completions` для LLM), так что подходит любой совместимый провайдер, включая локальный.
 4. **Ретраи**: `withRetry` — 3 попытки, пауза 1 с; обязателен для всех запросов к моделям.
 5. **Self-repair**: до 3 обращений к модели; в контекст возвращаются предыдущий ответ и список ошибок (JSON, схема, применимость правок). Транспортные ретраи и self-repair — разные уровни.
