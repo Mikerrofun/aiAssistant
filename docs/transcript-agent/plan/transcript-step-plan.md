@@ -1,6 +1,7 @@
 # Transcript agent — step plan 1: голос/текст → финальный транскрипт → Supabase
 
-Статус: **реализовано** (ветка `TranscriptStep`); техническое описание — [`../feature/transcript-step.md`](../feature/transcript-step.md).
+Статус: **реализовано, исходная спецификация**. Этот документ фиксирует первоначальный план до переноса в монорепо и смены конфигурации провайдеров; пути `server/` и примеры старых env-переменных ниже являются историческими и не описывают текущую структуру.
+Актуальный источник истины по реализации, контрактам и настройкам — [`../feature/transcript-step.md`](../feature/transcript-step.md).
 Раздел: `docs/transcript-agent/` — только transcript agent (приём голоса/текста и финализация транскрипта), не весь ассистент.
 Опирается на `docs/MainPlan.md`, `docs/frontend/MAIN_FRONTEND_VISION.md` и исходное описание пайплайна Cleanup → Autofix → Validate → LLM.
 
