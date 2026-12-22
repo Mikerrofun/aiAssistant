@@ -7,7 +7,25 @@
 ## 0. Главное по сравнению с прошлой версией
 
 - Бэкенд — **отдельная папка `server/`** в корне репозитория со своим `package.json`, `tsconfig.json`, миграциями и тестами. `src/` — это только фронтенд Next.js; серверный код туда не добавляется.
-- Внутри `server/` — разделение **как в FSD**: `app` (HTTP) → `features` (сценарии) → `entities` (сущности и репозитории) → `shared`; внешние API — в `integrations`.
+- Внутри `server/` — ПО принципу fsd ниже пример там разделение как в fsd shared/libs и все в этом роде + разные подмодули в нашем случае отдельный этап и там разные подмодули проекта: его оркестратор , типы все вынесены , конфиги для этого этапа и все в этом роде. 
+src
+  app
+  bot
+  config
+  core
+  cron
+  db
+  entities
+  features
+  generated
+  prompts
+  repositories
+  schemas
+  scripts
+  services
+  shared
+tests
+
 - Этап называется **`features/voice-input`**: внутри основной оркестратор и подмодули `cleaner` → `autofix` → `llm` → `diff` → `finalize`, после чего результат сохраняется в БД.
 - БД — **Supabase (Postgres)**. Строка подключения уже приходит из окружения проекта: `DATABASE_URL` (`process.env.DATABASE_URL`), локально — из корневого `.env.development.local`. Сервер читает её напрямую, отдельная настройка не требуется; полный набор переменных и ключей — в `server/.env.example`.
 - **Модели не зашиты**: пользователь подключит свои. План задаёт только контракт адаптеров (Whisper-совместимый STT и OpenAI-совместимый LLM), параметры берутся из env.
@@ -124,7 +142,7 @@ server/
         openai-compatible-llm.ts # chatCompletion({ messages, ... })
     shared/
       lib/
-        retry.ts                # withRetry() — общий ретрай всего сервера
+        retry.ts                # withRetry() — общий ретрай всего сервера(тоесть полностью компонент не в этапе transcript step)
         env.ts                  # ленивое чтение и проверка env
         errors.ts               # AppError, ConfigError, TranscriptPipelineError
       db/
@@ -276,7 +294,7 @@ type CleanupRule = { id: string; group: "mechanical" | "file" | "defects" | "spe
 | `d-repeated-punct` | Повторы пунктуации | `,,` → `,`, `!!` → `!`, `??` → `?`, `....` → `...`, пустые скобки `()` → `""` |
 | `d-empty-markers` | Удаляет строки-разделители | строки только из `- * • — _ =` (≥ 3 символов) → `""` |
 
-#### D. Паразиты речи (`speech.ts` + словари `speech-fillers.ts`)
+#### D. Паразиты речи (`speech.ts` + словари `speech-fillers.ts`)(это будет даваться агенту но некоторые сможем и сами сделать а именно always )
 
 Словарь — единый источник и для cleanup (`s-fillers-always`, `s-fillers-delimited`), и для валидатора (V11, V12).
 
