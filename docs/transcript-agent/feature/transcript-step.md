@@ -27,7 +27,7 @@ server/
 │   │                     история, валидация входа, конфиг, типы
 │   └── lib/            — чистое ядро: cleaner → autofix → llm → diff → finalize
 ├── entities/           — репозитории Drizzle: assistant, prompt, assistant-run, assistant-context
-├── integrations/       — whisperStt, openAiCompatibleLlm
+├── integrations/       — Groq whisperStt, ClaudeHub claudeHubLlm
 └── shared/             — env, errors, retry, db (client, schema, seed)
 ```
 
@@ -63,7 +63,7 @@ server/
 
 `acceptVoiceInput` (`model/accept-voice-input.ts`): ассистент `main` → `PROCESSING`-прогон → `whisperStt.transcribeAudio` → `hasLetters(rawText)` → `finalizeAndPersist`. Исключение STT → `safeFailRun(runId, { error: "stt_failed" })` (без `text_before`) и `502 stt_failed` «Не удалось распознать, попробуйте ещё раз». Нет букв → `safeFailRun` с `error: "empty_transcript"` и `textBefore`, затем `422 empty_transcript` «Не удалось распознать речь». `acceptTextInput`: `validateTextInput` (до создания прогона), затем ассистент → `PROCESSING`-прогон → `finalizeAndPersist`; STT не вызывается.
 
-Общее в `model/process-run.ts`: `getMainAssistantOrThrow()` (`assistants.key = "main"`; сбой БД → `503 service_unavailable`, нет строки → `503 assistant_not_configured`), `createProcessingRunOrThrow` (сбой → `503`), `safeFailRun` (best-effort запись `FAILED`; исключения глушатся, чтобы не подменить исходную ошибку), `defaultFinalizationDeps()` (`promptsRepository` + `openAiCompatibleLlm`).
+Общее в `model/process-run.ts`: `getMainAssistantOrThrow()` (`assistants.key = "main"`; сбой БД → `503 service_unavailable`, нет строки → `503 assistant_not_configured`), `createProcessingRunOrThrow` (сбой → `503`), `safeFailRun` (best-effort запись `FAILED`; исключения глушатся, чтобы не подменить исходную ошибку), `defaultFinalizationDeps()` (`promptsRepository` + `claudeHubLlm`; Groq используется отдельно только в `whisperStt`).
 
 `finalizeAndPersist` вызывает `runFinalization(input.deps ?? defaultFinalizationDeps())` и переводит результат в HTTP-исходы: `TranscriptPipelineError("prompt_not_configured")` → `safeFailRun(prompt_not_configured)` → `500`; прочее исключение → `safeFailRun(pipeline_failed)` → `500 pipeline_failed`; `outcome: "empty_text"` → `safeFailRun({ textBefore, error: "empty_text", pipelineStats })` → `422 empty_text`; `outcome: "ok"` → `persistRun({ … textAfter, llmDiff, promptVersion: result.promptVersion ?? "1", contentHash: hashTranscript(textAfter), pipelineStats })` → `{ id: runId, text: textAfter, createdAt }`, а ошибка сохранения → `safeFailRun(save_failed)` → `500 save_failed`. `safeFailRun` выставляет `status: "FAILED"`, `error`, опционально `textBefore`/`pipelineStats`, обнуляет `textAfter` и `contentHash` и обновляет только строки в `PROCESSING`.
 
@@ -197,9 +197,9 @@ return getDb().transaction(async (tx) => {
 
 ### 4.10. Адаптеры STT/LLM и `withRetry`
 
-**`whisperStt`** (`integrations/stt/whisper-stt.ts`): конфиг лениво через `getSttConfig()` — `STT_BASE_URL` обязателен, `STT_API_KEY` опционален (Bearer), `STT_MODEL` = `whisper-large-v3`, `STT_LANGUAGE` = `ru`, `STT_TIMEOUT_MS` = 60 000. Запрос `POST ${baseUrl}/audio/transcriptions`, multipart с `file` (`audio.<ext>` по MIME), `model`, `language`, `response_format=json`. Не-2xx → `AdapterError("stt_http_error", { status })`; пустое тело/текст → `empty_stt_response` (retryable). Ответ — JSON `{ text }`, а если это не JSON — тело целиком. Таймаут `AbortController` → ошибка с `name = "TimeoutError"`. Обёрнуто в `withRetry`.
+**`whisperStt`** (`integrations/stt/whisper-stt.ts`): Groq используется только для транскрибации. `GROQ_API_KEY` обязателен; URL Groq и модель `whisper-large-v3` берутся из общего реестра моделей и не переопределяются LLM-конфигом. `STT_LANGUAGE` = `ru`, `STT_TIMEOUT_MS` = 60 000. Запрос `POST https://api.groq.com/openai/v1/audio/transcriptions`, multipart с `file` (`audio.<ext>` по MIME), `model`, `language`, `response_format=json`. Не-2xx → `AdapterError("stt_http_error", { status })`; пустое тело/текст → `empty_stt_response` (retryable). Ответ — JSON `{ text }`, а если это не JSON — тело целиком. Обёрнуто в `withRetry`.
 
-**`openAiCompatibleLlm`** (`integrations/llm/openai-compatible-llm.ts`): `getLlmConfig()` — `LLM_BASE_URL` и `LLM_MODEL` обязательны, `LLM_API_KEY` опционален, `LLM_TEMPERATURE` = 0, `LLM_TIMEOUT_MS` = 30 000, `LLM_JSON_MODE` = `json_object` (`none` или пусто отключают `response_format`). Запрос `POST ${baseUrl}/chat/completions` с `{ model, temperature, messages, response_format? }`. Не-2xx → `llm_http_error`; пустое тело или пустой `choices[0].message.content` → `empty_model_response` (retryable); тело не JSON → `invalid_model_body` (retryable). Возвращает `{ rawContent, model, usage }`.
+**`claudeHubLlm`** (`integrations/llm/openai-compatible-llm.ts`): LLM-вызовы идут только в ClaudeHub через `https://api.claudehub.fun/v1`; `CLAUDEHUB_API_KEY` обязателен, а профиль `transcriptStep` фиксирует модель `deepseek-v4.1-flash`. SSE-запрос `POST /chat/completions` отправляет `stream: true`, `temperature`, `max_tokens`, `reasoning_effort` и `response_format`. Единый `withRetry` оборачивает весь запрос с таймаутом TTFT 120 000 мс и idle timeout 60 000 мс. Адаптер собирает `delta.content`, `delta.reasoning`/`delta.reasoning_content`, модель и usage; если провайдер не вернул `usage.cost`, стоимость оценивается по цене за миллион токенов из конфига.
 
 **`withRetry`** (`shared/lib/retry.ts`) — 3 попытки с паузой 1000 мс. Повторяются: `AdapterError` с `retryable` или статусом 408/429/5xx; сетевые коды (`ECONNRESET`, `ETIMEDOUT`, `ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, `EPIPE`, `UND_ERR_*`, `ABORT_ERR`); `AbortError`/`TimeoutError`, `name` с «timeout», «fetch failed». `ConfigError` не повторяется. В лог пишутся только имя и код ошибки.
 
@@ -210,6 +210,7 @@ return getDb().transaction(async (tx) => {
 - `assistants`: `id`, `key` (unique), `name`, `prompt_version`, `tools` jsonb, timestamps. `prompts`: `id`, `name` (unique), `text`, `file_version`, timestamps — одна строка на имя.
 - `assistant_runs`: `id`, `assistant_id` (FK, restrict), `prompt_version`, `status` (дефолт `PROCESSING`), `text_before`, `text_after`, `llm_diff` jsonb, `content_hash`, `error`, `pipeline_stats` jsonb, timestamps; индексы `(assistant_id, created_at DESC)` и `content_hash`.
 - `assistant_context`: `id`, `assistant_id` (FK, cascade), `run_id` (FK → `assistant_runs.id`, `set null`), `text`, `status` (дефолт `IN_CONTEXT`), `created_at`; индекс `(assistant_id, status, created_at DESC)` и уникальный частичный индекс по `run_id WHERE run_id IS NOT NULL`.
+- `assistant_costs`: одна JSONB-запись на `run_id`, с `assistant_id` и объектом `costs`, где ключ — этап (сейчас `transcriptStep`), а значение хранит provider/model, USD cost и токены. Запись создаётся в транзакции завершения запуска.
 
 Сид (`shared/db/seed.ts`, `pnpm --dir server db:seed`) идемпотентен через `onConflictDoNothing`: ассистент `key = "main"` со списком `ASSISTANT_TOOLS` (19 инструментов — задел под основного агента) и промпты `assistant_main`, `transcript_cleanup` с `file_version = "1"`. `TRANSCRIPT_CLEANUP_PROMPT` задаёт контракт: только JSON `{"edits":[{"input":"...","replace":"..."}]}`, `input` — дословная уникальная подстрока, `replace: ""` — удаление; менять факты, имена, числа и переформулировать без необходимости запрещено. Существующие строки сид не перезаписывает — `file_version` поднимается вручную.
 
@@ -235,7 +236,7 @@ POST /api/voice/transcriptions (multipart: audio, durationMs)
 acceptVoiceInput
     ├── getMainAssistantOrThrow() → assistants.key = "main" (503 при сбое/отсутствии)
     ├── createProcessingRunOrThrow() → assistant_runs(PROCESSING)
-    ├── whisperStt.transcribeAudio() → withRetry → POST {STT_BASE_URL}/audio/transcriptions
+    ├── whisperStt.transcribeAudio() → withRetry → POST Groq /audio/transcriptions (whisper-large-v3)
     │     → rawText; исключение → failRun(stt_failed) → 502
     ├── !hasLetters(rawText) → failRun(empty_transcript, textBefore) → 422
     └── finalizeAndPersist()
