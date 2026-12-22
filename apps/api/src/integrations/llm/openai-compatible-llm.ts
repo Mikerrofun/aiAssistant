@@ -1,0 +1,233 @@
+import type { LlmUsage } from "@/features/assistant/models/types";
+import { getLlmConfig, type LlmConfig } from "./config";
+import type { ChatMessage, LlmCallModel } from "@/features/voice-input/model/types";
+import { AdapterError } from "@/shared/lib/errors";
+import { withRetry } from "@/shared/lib/retry";
+
+export type ChatCompletionResult = {
+  rawContent: string;
+  reasoning: string | null;
+  model: string | null;
+  usage: LlmUsage;
+};
+
+type ClaudeHubChunk = {
+  model?: unknown;
+  error?: { message?: unknown };
+  choices?: Array<{
+    delta?: {
+      content?: unknown;
+      reasoning?: unknown;
+      reasoning_content?: unknown;
+    };
+  }>;
+  usage?: {
+    cost?: unknown;
+    prompt_tokens?: unknown;
+    completion_tokens?: unknown;
+    input_tokens?: unknown;
+    output_tokens?: unknown;
+    completion_tokens_details?: { reasoning_tokens?: unknown };
+  };
+};
+
+function nonNegativeNumber(value: unknown): number | null {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function mergeUsage(current: LlmUsage, next: LlmUsage): LlmUsage {
+  return {
+    costUsd: next.costUsd ?? current.costUsd,
+    promptTokens: next.promptTokens ?? current.promptTokens,
+    completionTokens: next.completionTokens ?? current.completionTokens,
+    reasoningTokens: next.reasoningTokens ?? current.reasoningTokens,
+  };
+}
+
+function usageFromChunk(value: ClaudeHubChunk["usage"], config: LlmConfig): LlmUsage | null {
+  if (!value) return null;
+
+  const providerCost = nonNegativeNumber(value.cost);
+  const promptTokens = nonNegativeNumber(value.prompt_tokens ?? value.input_tokens);
+  const completionTokens = nonNegativeNumber(value.completion_tokens ?? value.output_tokens);
+  const reasoningTokens = nonNegativeNumber(value.completion_tokens_details?.reasoning_tokens);
+  const estimatedCost = promptTokens !== null && completionTokens !== null
+    ? ((promptTokens + completionTokens) / 1_000_000) * config.costPerMillionTokensUsd
+    : null;
+
+  return {
+    costUsd: providerCost ?? estimatedCost,
+    promptTokens,
+    completionTokens,
+    reasoningTokens,
+  };
+}
+
+async function requestCompletion(config: LlmConfig, messages: ChatMessage[]): Promise<ChatCompletionResult> {
+  const controller = new AbortController();
+  let timeoutPhase: "ttft" | "idle" | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    timeoutPhase = "ttft";
+    controller.abort();
+  }, config.ttftTimeoutMs);
+
+  const startIdleTimeout = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timeoutPhase = "idle";
+      controller.abort();
+    }, config.idleTimeoutMs);
+  };
+
+  try {
+    const response = await fetch(`${config.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.apiKey}`,
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify({
+        model: config.model,
+        temperature: config.temperature,
+        max_tokens: config.maxTokens,
+        messages,
+        stream: true,
+        reasoning_effort: config.reasoningEffort,
+        ...(config.jsonMode ? { response_format: { type: config.jsonMode } } : {}),
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      throw new AdapterError("llm_http_error", "ClaudeHub request failed", { status: response.status });
+    }
+    if (!response.body) {
+      throw new AdapterError("empty_model_response", "ClaudeHub returned no stream", { retryable: true });
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let dataLines: string[] = [];
+    let rawContent = "";
+    let reasoning = "";
+    let model: string | null = null;
+    let usage: LlmUsage = {
+      costUsd: null,
+      promptTokens: null,
+      completionTokens: null,
+      reasoningTokens: null,
+    };
+    let receivedToken = false;
+    let streamDone = false;
+
+    const processEvent = () => {
+      if (dataLines.length === 0) return;
+      const data = dataLines.join("\n").trim();
+      dataLines = [];
+      if (!data) return;
+      if (data === "[DONE]") {
+        streamDone = true;
+        return;
+      }
+
+      let chunk: ClaudeHubChunk;
+      try {
+        chunk = JSON.parse(data) as ClaudeHubChunk;
+      } catch {
+        throw new AdapterError("invalid_model_body", "ClaudeHub returned malformed SSE data", { retryable: true });
+      }
+
+      if (chunk.error) {
+        throw new AdapterError("llm_stream_error", "ClaudeHub reported a stream error", { retryable: true });
+      }
+      if (typeof chunk.model === "string") model = chunk.model;
+
+      const delta = chunk.choices?.[0]?.delta;
+      const content = typeof delta?.content === "string" ? delta.content : "";
+      const reasoningDelta = [delta?.reasoning, delta?.reasoning_content]
+        .filter((part): part is string => typeof part === "string")
+        .join("");
+
+      if (content || reasoningDelta) {
+        if (!receivedToken) {
+          receivedToken = true;
+          startIdleTimeout();
+        } else {
+          startIdleTimeout();
+        }
+      }
+      rawContent += content;
+      reasoning += reasoningDelta;
+
+      const nextUsage = usageFromChunk(chunk.usage, config);
+      if (nextUsage) usage = mergeUsage(usage, nextUsage);
+    };
+
+    const processLine = (line: string) => {
+      const normalized = line.endsWith("\r") ? line.slice(0, -1) : line;
+      if (normalized === "") {
+        processEvent();
+        return;
+      }
+      if (normalized.startsWith(":")) return;
+      if (normalized.startsWith("data:")) {
+        dataLines.push(normalized.slice(5).replace(/^ /, ""));
+      }
+    };
+
+    while (!streamDone) {
+      const { done, value } = await reader.read();
+      if (value) buffer += decoder.decode(value, { stream: true });
+      if (done) {
+        buffer += decoder.decode();
+        if (buffer) processLine(buffer);
+        processEvent();
+        break;
+      }
+
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        processLine(line);
+        if (streamDone) break;
+      }
+    }
+
+    if (!rawContent.trim()) {
+      throw new AdapterError("empty_model_response", "ClaudeHub returned empty content", { retryable: true });
+    }
+
+    return {
+      rawContent,
+      reasoning: reasoning || null,
+      model: model ?? config.model,
+      usage,
+    };
+  } catch (error) {
+    if (timeoutPhase) {
+      const phaseLabel = timeoutPhase === "ttft" ? "time to first token" : "stream idle";
+      throw new AdapterError("llm_timeout", `ClaudeHub ${phaseLabel} timeout`, { retryable: true, cause: error });
+    }
+    if (error instanceof AdapterError) throw error;
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new AdapterError("llm_aborted", "ClaudeHub request aborted", { retryable: true, cause: error });
+    }
+    throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function chatCompletion(input: {
+  messages: ChatMessage[];
+  config?: LlmConfig;
+}): Promise<ChatCompletionResult> {
+  const config = input.config ?? getLlmConfig();
+  return withRetry(() => requestCompletion(config, input.messages));
+}
+
+export const claudeHubLlm: LlmCallModel = (input) => chatCompletion({ messages: input.messages });
