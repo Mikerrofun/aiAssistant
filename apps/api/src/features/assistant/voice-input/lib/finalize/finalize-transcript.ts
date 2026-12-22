@@ -1,4 +1,4 @@
-import type { FinalizationResult } from "../../model/types";
+import type { FinalizationResult } from "../../validation-run/types";
 import type { FinalizeTranscriptInput } from "./types";
 
 export function finalizeTranscript(input: FinalizeTranscriptInput): FinalizationResult {

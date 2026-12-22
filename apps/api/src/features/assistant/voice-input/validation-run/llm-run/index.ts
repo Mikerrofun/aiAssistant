@@ -1,6 +1,6 @@
 import type { LlmUsageTotals } from "@/features/assistant/models/types";
 import {
-  getTranscriptStepConfig,
+  getLlmRunConfig,
   MIN_APPLIED_EDIT_RATIO,
 } from "./config";
 import { applyReplaceEdits } from "./lib/apply-edits";
@@ -10,10 +10,10 @@ import { buildRepairMessage } from "./lib/repair-message";
 import type {
   ChatMessage,
   LlmEdit,
-  RunTranscriptStepInput,
+  RunLlmRunInput,
   SkippedEdit,
-  TranscriptStepConfig,
-  TranscriptStepResult,
+  LlmRunConfig,
+  LlmRunResult,
 } from "./types";
 
 function emptyUsage(): LlmUsageTotals {
@@ -44,7 +44,6 @@ function skippedEditErrors(edits: LlmEdit[], skipped: SkippedEdit[]): string[] {
 }
 
 function makeResult(input: {
-  baseText: string;
   acceptedEdits: LlmEdit[];
   attempts: number;
   repairUsed: boolean;
@@ -53,16 +52,12 @@ function makeResult(input: {
   model: string | null;
   usage: LlmUsageTotals;
   reasoningChars: number;
-}): TranscriptStepResult {
-  const applied = applyReplaceEdits(input.baseText, input.acceptedEdits);
+}): LlmRunResult {
   const hasAcceptedEdits = input.acceptedEdits.length > 0;
 
   return {
     status: input.errorCode === null ? "ok" : hasAcceptedEdits ? "partial" : "reverted",
-    text: applied.text,
     edits: hasAcceptedEdits ? input.acceptedEdits : input.errorCode === null ? [] : null,
-    applied: applied.applied,
-    skipped: applied.skipped,
     attempts: input.attempts,
     repairUsed: input.repairUsed,
     errorCode: input.errorCode,
@@ -73,9 +68,9 @@ function makeResult(input: {
   };
 }
 
-export async function runTranscriptStep(input: RunTranscriptStepInput): Promise<TranscriptStepResult> {
-  const defaults = getTranscriptStepConfig();
-  const config: TranscriptStepConfig = { ...defaults, ...input.config };
+export async function runLlmRun(input: RunLlmRunInput): Promise<LlmRunResult> {
+  const defaults = getLlmRunConfig();
+  const config: LlmRunConfig = { ...defaults, ...input.config };
   const messages: ChatMessage[] = [
     { role: "system", content: input.promptText },
     { role: "user", content: input.text },
@@ -107,7 +102,6 @@ export async function runTranscriptStep(input: RunTranscriptStepInput): Promise<
       reasoningChars += response.reasoning?.length ?? 0;
     } catch {
       return makeResult({
-        baseText: input.text,
         acceptedEdits,
         attempts: attempt,
         repairUsed: attempt > 1,
@@ -131,7 +125,6 @@ export async function runTranscriptStep(input: RunTranscriptStepInput): Promise<
     } else if (checked.edits.length === 0) {
       if (hadPartialApplication) {
         return makeResult({
-          baseText: input.text,
           acceptedEdits,
           attempts: attempt,
           repairUsed: attempt > 1,
@@ -143,7 +136,6 @@ export async function runTranscriptStep(input: RunTranscriptStepInput): Promise<
         });
       }
       return makeResult({
-        baseText: input.text,
         acceptedEdits,
         attempts: attempt,
         repairUsed: attempt > 1,
@@ -169,7 +161,6 @@ export async function runTranscriptStep(input: RunTranscriptStepInput): Promise<
 
         if (appliedRatio > MIN_APPLIED_EDIT_RATIO) {
           return makeResult({
-            baseText: input.text,
             acceptedEdits,
             attempts: attempt,
             repairUsed: attempt > 1,
@@ -205,7 +196,6 @@ export async function runTranscriptStep(input: RunTranscriptStepInput): Promise<
   }
 
   return makeResult({
-    baseText: input.text,
     acceptedEdits,
     attempts: config.maxRepairAttempts,
     repairUsed: config.maxRepairAttempts > 1,

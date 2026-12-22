@@ -1,4 +1,4 @@
-import type { TranscriptStepConfig } from "../types";
+import type { LlmRunConfig } from "../types";
 
 export const MIN_APPLIED_EDIT_RATIO = 0.7;
 export const MAX_TRANSCRIPT_LENGTH_DROP_RATIO = 0.3;
@@ -15,7 +15,7 @@ function parsePositiveIntEnv(name: string, fallback: number): number {
   return Number.isFinite(value) && value >= 1 ? Math.floor(value) : fallback;
 }
 
-export function getTranscriptStepConfig(): TranscriptStepConfig {
+export function getLlmRunConfig(): LlmRunConfig {
   return {
     maxRepairAttempts: parsePositiveIntEnv("LLM_MAX_REPAIR_ATTEMPTS", DEFAULT_MAX_REPAIR_ATTEMPTS),
     maxEdits: parsePositiveIntEnv("LLM_MAX_EDITS", DEFAULT_MAX_EDITS),

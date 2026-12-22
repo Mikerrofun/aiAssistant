@@ -11,8 +11,6 @@ export const ALLOWED_AUDIO_MIME_TYPES = [
 ] as const;
 
 export const PROMPT_NAMES = {
-  transcriptCleanup: "transcript_cleanup",
+  validationRun: "voice_validation",
   assistantMain: "assistant_main",
 } as const;
-
-export const ASSISTANT_KEY = "main";

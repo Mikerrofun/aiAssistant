@@ -4,6 +4,6 @@
 
 | Документ | Что описывает |
 |---|---|
-| [`transcript-step.md`](transcript-step.md) | Актуальная реализация: монорепо `apps/web` + `apps/api`, ввод голоса/текста, очистка, LLM-правки с guard, история, каталог моделей и учёт стоимости (`transcriptStep`) |
+| [`VoiceStep.md`](VoiceStep.md) | Актуальная архитектура AssistantRun → VoiceRun → ValidationRun, контракты этапов, prompt, persistence и ошибки |
 
 Первоначальный пошаговый план сохранён как историческая спецификация: [`../plan/transcript-step-plan.md`](../plan/transcript-step-plan.md). Текущая реализация и её контракты описаны выше.

@@ -1,6 +1,6 @@
 import type { LlmUsage } from "@/features/assistant/models/types";
 import { getLlmConfig, type LlmConfig } from "./config";
-import type { ChatMessage, LlmCallModel } from "@/features/assistant/voice-input/model/types";
+import type { ChatMessage, LlmCallModel } from "@/features/assistant/voice-input/validation-run/llm-run/types";
 import { AdapterError } from "@/shared/lib/errors";
 import { withRetry } from "@/shared/lib/retry";
 

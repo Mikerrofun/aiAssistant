@@ -1,7 +1,7 @@
 import type { AssistantCostBreakdown } from "@/features/assistant/models/types";
 import type { AutofixResult } from "../../autofix/types";
 import type { ChangedRule, CleanupResult } from "../../cleaner/types";
-import type { LlmEdit, SkippedEdit } from "../../../transcript-step/types";
+import type { LlmEdit, SkippedEdit } from "../../../validation-run/llm-run/types";
 
 export type LlmPipelineStats = {
   status: "ok" | "partial" | "reverted";

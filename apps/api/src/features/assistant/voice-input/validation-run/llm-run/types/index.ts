@@ -16,7 +16,7 @@ export type LlmModelResponse = {
 
 export type LlmCallModel = (input: { messages: ChatMessage[] }) => Promise<LlmModelResponse>;
 
-export type TranscriptStepConfig = {
+export type LlmRunConfig = {
   maxRepairAttempts: number;
   maxEdits: number;
   maxEditLength: number;
@@ -61,19 +61,16 @@ export type BuildRepairMessageInput = {
   rejectedEdits?: LlmEdit[];
 };
 
-export type RunTranscriptStepInput = {
+export type RunLlmRunInput = {
   text: string;
   promptText: string;
   callModel: LlmCallModel;
-  config?: Partial<TranscriptStepConfig>;
+  config?: Partial<LlmRunConfig>;
 };
 
-export type TranscriptStepResult = {
+export type LlmRunResult = {
   status: "ok" | "partial" | "reverted";
-  text: string;
   edits: LlmEdit[] | null;
-  applied: number;
-  skipped: SkippedEdit[];
   attempts: number;
   repairUsed: boolean;
   errorCode: string | null;

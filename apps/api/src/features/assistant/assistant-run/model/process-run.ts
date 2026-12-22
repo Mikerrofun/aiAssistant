@@ -1,11 +1,8 @@
 import { assistantsRepository } from "@/entities/assistant/api/assistants.repository";
-import type { Assistant } from "@/entities/assistant/model/types";
 import { assistantRunsRepository } from "@/entities/assistant-run/api/assistant-runs.repository";
-import { promptsRepository } from "@/entities/prompt/api/prompts.repository";
-import { claudeHubLlm } from "@/integrations/llm/openai-compatible-llm";
+import type { Assistant } from "@/entities/assistant/model/types";
 import { AppError } from "@/shared/lib/errors";
 import { ASSISTANT_KEY } from "./config";
-import type { FinalizationDeps } from "./types";
 
 export async function getMainAssistantOrThrow(): Promise<Assistant> {
   let assistant: Assistant | null;
@@ -38,11 +35,4 @@ export async function safeFailRun(
   } catch {
     // Best-effort: a failed run record must not mask the original error.
   }
-}
-
-export function defaultFinalizationDeps(): FinalizationDeps {
-  return {
-    prompts: promptsRepository,
-    callModel: claudeHubLlm,
-  };
 }

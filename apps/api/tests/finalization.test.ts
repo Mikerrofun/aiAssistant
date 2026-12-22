@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { runFinalization } from "@/features/assistant/voice-input";
-import {
-  TranscriptPipelineError,
-  type FinalizationDeps,
-  type LlmCallModel,
-} from "@/features/assistant/voice-input/model/types";
+import { runValidationRun } from "@/features/assistant/voice-input/validation-run";
+import { type LlmCallModel } from "@/features/assistant/voice-input/validation-run/llm-run/types";
+import type { ValidationRunDeps } from "@/features/assistant/voice-input/validation-run/types";
 
 const prompt = { text: "Ты редактор", fileVersion: "3" };
 
-function depsWith(callModel: LlmCallModel, promptExists = true): FinalizationDeps {
+function depsWith(callModel: LlmCallModel, promptExists = true): ValidationRunDeps {
   return {
     prompts: {
       getByName: async () => (promptExists ? prompt : null),
@@ -17,9 +14,9 @@ function depsWith(callModel: LlmCallModel, promptExists = true): FinalizationDep
   };
 }
 
-describe("runFinalization", () => {
+describe("runValidationRun", () => {
   it("applies valid LLM edits", async () => {
-    const result = await runFinalization(
+    const result = await runValidationRun(
       "привет мир",
       depsWith(async () => ({ rawContent: '{"edits":[{"input":"мир","replace":"вселенная"}]}', model: "m" })),
     );
@@ -31,12 +28,34 @@ describe("runFinalization", () => {
     expect(result.stats.llm?.status).toBe("ok");
     expect(result.stats.llm?.applied).toBe(1);
     expect(result.stats.llm?.editsReturned).toBe(1);
-    expect(result.stats.llm?.promptName).toBe("transcript_cleanup");
+    expect(result.stats.llm?.promptName).toBe("voice_validation");
     expect(result.stats.llm?.promptVersion).toBe("3");
+    expect(result.steps.llmRun?.edits).toEqual([{ input: "мир", replace: "вселенная" }]);
+    expect(result.steps.diffApply?.outcome).toBe("applied");
+  });
+
+  it("loads the validation prompt as the LLM system message", async () => {
+    let requestedPromptName = "";
+    let systemPrompt = "";
+    await runValidationRun("привет мир", {
+      prompts: {
+        getByName: async (name) => {
+          requestedPromptName = name;
+          return prompt;
+        },
+      },
+      callModel: async ({ messages }) => {
+        systemPrompt = messages[0]?.content ?? "";
+        return { rawContent: '{"edits":[]}' };
+      },
+    });
+
+    expect(requestedPromptName).toBe("voice_validation");
+    expect(systemPrompt).toBe(prompt.text);
   });
 
   it("falls back to autofix text when LLM is unavailable", async () => {
-    const result = await runFinalization(
+    const result = await runValidationRun(
       "вот привет мир",
       depsWith(async () => {
         throw new Error("down");
@@ -50,7 +69,7 @@ describe("runFinalization", () => {
   });
 
   it("falls back when LLM response is invalid", async () => {
-    const result = await runFinalization(
+    const result = await runValidationRun(
       "привет мир",
       depsWith(async () => ({ rawContent: "не json" })),
     );
@@ -62,7 +81,7 @@ describe("runFinalization", () => {
   });
 
   it("rejects edits that exceed the transcript safety guard", async () => {
-    const result = await runFinalization(
+    const result = await runValidationRun(
       "привет мир",
       depsWith(async () => ({ rawContent: '{"edits":[{"input":"привет мир","replace":""}]}' })),
     );
@@ -77,7 +96,7 @@ describe("runFinalization", () => {
   it("throws prompt_not_configured when prompt is missing", async () => {
     let called = false;
     await expect(
-      runFinalization(
+      runValidationRun(
         "привет мир",
         depsWith(async () => {
           called = true;
@@ -90,7 +109,7 @@ describe("runFinalization", () => {
 
   it("returns empty_text without calling LLM when V16 remains", async () => {
     let called = false;
-    const result = await runFinalization(
+    const result = await runValidationRun(
       "...",
       depsWith(async () => {
         called = true;
@@ -107,7 +126,7 @@ describe("runFinalization", () => {
 
   it("keeps valid sequential edits and retries when fewer than 70 percent apply", async () => {
     let calls = 0;
-    const result = await runFinalization(
+    const result = await runValidationRun(
       "привет мир",
       depsWith(async () => {
         calls++;

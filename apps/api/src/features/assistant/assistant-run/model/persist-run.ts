@@ -3,9 +3,11 @@ import { assistantContextRepository } from "@/entities/assistant-context/api/ass
 import { CONTEXT_WINDOW_LIMIT } from "@/entities/assistant-context/model/window";
 import { getDb } from "@/shared/db/client";
 import { assistantCosts, assistantRuns } from "@/shared/db/schema";
-import type { PersistRunInput, PersistRunResult } from "./types";
+import type { PersistAssistantRunInput, PersistAssistantRunResult } from "./types";
 
-export async function persistRun(input: PersistRunInput): Promise<PersistRunResult> {
+export async function persistAssistantRun(
+  input: PersistAssistantRunInput,
+): Promise<PersistAssistantRunResult> {
   return getDb().transaction(async (tx) => {
     const [updated] = await tx
       .update(assistantRuns)
