@@ -1,4 +1,4 @@
-import * as React from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Clock3, Link2 } from "lucide-react";
 import { Card } from "@/shared/ui/card";
 import { Chip } from "@/shared/ui/chip";
@@ -9,13 +9,15 @@ export function IdeaCard({
   idea,
   actions,
   deferred,
+  style,
 }: {
   idea: Idea;
-  actions?: React.ReactNode;
+  actions?: ReactNode;
   deferred?: boolean;
+  style?: CSSProperties;
 }) {
   return (
-    <Card className="p-4">
+    <Card style={style} className="reveal-item p-4">
       <div className="flex items-start justify-between gap-3">
         <h3 className="font-display text-[15px] font-bold leading-snug tracking-[-0.01em] text-foreground text-pretty">
           {idea.title}
@@ -34,9 +36,7 @@ export function IdeaCard({
           {idea.sourceLabel}
         </span>
         <span>{formatLongDate(idea.discoveredAt)}</span>
-        {deferred && idea.deferredByUser ? (
-          <Chip tone="primary">Отложено вами</Chip>
-        ) : null}
+        {deferred && idea.deferredByUser ? <Chip tone="primary">Отложено вами</Chip> : null}
       </div>
       {actions ? <div className="mt-4 flex flex-wrap gap-2">{actions}</div> : null}
     </Card>

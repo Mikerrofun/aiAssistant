@@ -1,4 +1,4 @@
-import { ProjectsPage } from "@/pages/projects/ui/projects-page";
+import { ProjectsPage } from "@/views/projects/ui/projects-page";
 
 export default function Page() {
   return <ProjectsPage />;

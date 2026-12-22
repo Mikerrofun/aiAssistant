@@ -1,4 +1,4 @@
-import { TaskCreatePage } from "@/pages/task-form/ui/task-create-page";
+import { TaskCreatePage } from "@/views/task-form/ui/task-create-page";
 
 export default async function Page({
   searchParams,

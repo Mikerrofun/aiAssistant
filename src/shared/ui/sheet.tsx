@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { cn } from "@/shared/lib/cn";
+
+const EXIT_DURATION_MS = 200;
 
 export function Sheet({
   open,
@@ -20,6 +23,25 @@ export function Sheet({
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(open);
+  const [closing, setClosing] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setClosing(false);
+      return;
+    }
+    if (!mounted) return;
+
+    setClosing(true);
+    const timer = window.setTimeout(() => {
+      setMounted(false);
+      setClosing(false);
+    }, EXIT_DURATION_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [open, mounted]);
 
   useEffect(() => {
     if (!open) return;
@@ -34,15 +56,18 @@ export function Sheet({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!mounted) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-center">
+    <div className="fixed inset-0 z-50 flex justify-center" aria-hidden={closing || undefined}>
       <button
         type="button"
         aria-label="Закрыть"
         onClick={onClose}
-        className="animate-fade-in absolute inset-0 cursor-default bg-backdrop/45 backdrop-blur-[2px]"
+        className={cn(
+          "absolute inset-0 cursor-default bg-backdrop/45 backdrop-blur-[2px]",
+          closing ? "animate-fade-out" : "animate-fade-in",
+        )}
       />
       <div
         ref={panelRef}
@@ -50,7 +75,10 @@ export function Sheet({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="animate-sheet-in absolute inset-x-0 bottom-0 mx-auto w-full max-w-[430px] rounded-t-[28px] border border-border bg-card shadow-[0_-24px_60px_-30px_rgba(13,21,38,0.45)] outline-none sm:bottom-4 sm:rounded-[28px]"
+        className={cn(
+          "absolute inset-x-0 bottom-0 mx-auto w-full max-w-[430px] rounded-t-[28px] border border-border bg-card shadow-[0_-24px_60px_-30px_rgba(13,21,38,0.45)] outline-none sm:bottom-4 sm:rounded-[28px]",
+          closing ? "animate-sheet-out" : "animate-sheet-in",
+        )}
       >
         <div className="mx-auto mt-2.5 h-1 w-10 rounded-full bg-border-strong" aria-hidden="true" />
         <div className="flex items-start justify-between gap-3 px-5 pb-2 pt-4">
@@ -66,7 +94,7 @@ export function Sheet({
             type="button"
             onClick={onClose}
             aria-label="Закрыть"
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground outline-none transition-[background-color,color,transform] duration-150 hover:text-foreground active:scale-95 focus-visible:ring-2 focus-visible:ring-ring/40"
           >
             <X className="size-4.5" aria-hidden="true" />
           </button>

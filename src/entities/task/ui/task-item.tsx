@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { Clock } from "lucide-react";
 import { Checkbox } from "@/shared/ui/checkbox";
@@ -14,6 +15,7 @@ export interface TaskItemProps {
   todayKey?: string;
   onToggle?: (id: string) => void;
   href?: string;
+  style?: CSSProperties;
 }
 
 export function TaskItem({
@@ -24,6 +26,7 @@ export function TaskItem({
   todayKey,
   onToggle,
   href,
+  style,
 }: TaskItemProps) {
   const completed = task.status === "COMPLETED";
   const cancelled = task.status === "CANCELLED";
@@ -98,8 +101,9 @@ export function TaskItem({
 
   return (
     <div
+      style={style}
       className={cn(
-        "flex items-start gap-3 px-4 py-3.5 transition-colors",
+        "reveal-item flex items-start gap-3 px-4 py-3.5 transition-colors duration-200",
         href && "hover:bg-secondary/30",
       )}
     >

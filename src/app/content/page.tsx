@@ -1,4 +1,4 @@
-import { ContentPage } from "@/pages/content/ui/content-page";
+import { ContentPage } from "@/views/content/ui/content-page";
 
 export default function Page() {
   return <ContentPage />;

@@ -1,5 +1,5 @@
-import { ContentGeneratePage } from "@/pages/content-generate/ui/content-generate-page";
-import type { GenerateMode } from "@/features/content-generation/ui/generate-form";
+import { ContentGeneratePage } from "@/views/content-generate/ui/content-generate-page";
+import type { GenerateMode } from "@/features/content-generation";
 
 const MODE_MAP: Record<string, GenerateMode> = {
   sources: "SOURCES",

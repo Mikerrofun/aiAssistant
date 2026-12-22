@@ -229,7 +229,10 @@ export function TaskForm({
               />
             </button>
             {showAdvanced ? (
-              <div id="task-advanced" className="space-y-4 border-t border-border/80 px-4 pb-4 pt-4">
+              <div
+                id="task-advanced"
+                className="animate-fade-in space-y-4 border-t border-border/80 px-4 pb-4 pt-4"
+              >
                 <Field label="Напоминание" htmlFor="task-reminder">
                   <Select
                     id="task-reminder"

@@ -1,40 +1,49 @@
+"use client";
+
+import { memo } from "react";
 import { cn } from "@/shared/lib/cn";
+import { buildWaveformBars } from "../lib/waveform";
+import type { WaveformTone } from "../model/types";
 
-const DEFAULT_HEIGHTS = [
-  0.3, 0.55, 0.4, 0.75, 0.5, 0.95, 0.45, 0.7, 0.35, 0.85, 0.6, 1, 0.5, 0.8, 0.4, 0.65, 0.3, 0.9,
-  0.55, 0.75, 0.45, 1, 0.6, 0.85, 0.35, 0.7, 0.5, 0.9, 0.4, 0.65, 0.3, 0.8, 0.5,
-];
+const TONE_CLASS: Record<WaveformTone, string> = {
+  success: "bg-success",
+  primary: "bg-primary",
+  muted: "bg-border-strong",
+};
 
-export function Waveform({
+export const Waveform = memo(function Waveform({
   active = true,
   tone = "success",
   className,
   maxHeight = 44,
 }: {
   active?: boolean;
-  tone?: "success" | "primary" | "muted";
+  tone?: WaveformTone;
   className?: string;
   maxHeight?: number;
 }) {
-  const toneClass =
-    tone === "success" ? "bg-success" : tone === "primary" ? "bg-primary" : "bg-border-strong";
+  const bars = buildWaveformBars(maxHeight);
 
   return (
     <div
       aria-hidden="true"
-      className={cn("flex items-center justify-center gap-[3px]", className)}
+      className={cn(
+        "flex items-center justify-center gap-[3px] transition-opacity duration-300",
+        !active && "opacity-70",
+        className,
+      )}
     >
-      {DEFAULT_HEIGHTS.map((height, index) => (
+      {bars.map((bar, index) => (
         <span
           key={index}
-          className={cn("w-[3px] rounded-full", toneClass, active && "wave-bar")}
-          style={{
-            height: `${Math.max(6, Math.round(height * maxHeight))}px`,
-            animationDelay: `${(index % 9) * 0.09}s`,
-            animationDuration: `${0.9 + (index % 4) * 0.12}s`,
-          }}
+          className={cn(
+            "w-[3px] rounded-full transition-colors duration-300",
+            TONE_CLASS[tone],
+            active && "wave-bar",
+          )}
+          style={bar}
         />
       ))}
     </div>
   );
-}
+});

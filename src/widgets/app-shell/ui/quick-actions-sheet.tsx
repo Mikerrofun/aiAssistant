@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Home, Settings2, Terminal } from "lucide-react";
+import { revealDelay } from "@/shared/lib/motion";
 import { IconTile } from "@/shared/ui/icon-tile";
 import { Sheet } from "@/shared/ui/sheet";
 
@@ -20,12 +21,13 @@ export function QuickActionsSheet({ open, onClose }: { open: boolean; onClose: (
       description="Переход к основным разделам ассистента."
     >
       <nav aria-label="Быстрые действия" className="space-y-2">
-        {QUICK_LINKS.map((item) => (
+        {QUICK_LINKS.map((item, index) => (
           <Link
             key={item.href}
             href={item.href}
             onClick={onClose}
-            className="flex items-center gap-3 rounded-xl border border-border px-4 py-3 outline-none transition-colors hover:bg-secondary/45 focus-visible:ring-2 focus-visible:ring-ring/40"
+            style={revealDelay(index, 50)}
+            className="reveal-item flex items-center gap-3 rounded-xl border border-border px-4 py-3 outline-none transition-colors hover:bg-secondary/45 focus-visible:ring-2 focus-visible:ring-ring/40"
           >
             <IconTile tone="primary" size="sm">
               {item.icon}

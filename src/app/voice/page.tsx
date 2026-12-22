@@ -1,4 +1,4 @@
-import { VoicePage } from "@/pages/voice/ui/voice-page";
+import { VoicePage } from "@/views/voice/ui/voice-page";
 
 export default function Page() {
   return <VoicePage />;

@@ -29,7 +29,6 @@ export const TEMP_FILES_RETENTION_LABELS: Record<TempFilesRetention, string> = {
 export interface UserSettings {
   userName: string;
   telegramUsername: string;
-  timezone: string;
   morningSummaryEnabled: boolean;
   morningSummaryTime: string;
   reminderRule: ReminderRule;

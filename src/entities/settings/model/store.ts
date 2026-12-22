@@ -2,9 +2,8 @@ import { create } from "zustand";
 import type { UserSettings } from "./types";
 
 const INITIAL_SETTINGS: UserSettings = {
-  userName: "Ольга",
-  telegramUsername: "@olga",
-  timezone: "Europe/Moscow",
+  userName: "",
+  telegramUsername: "",
   morningSummaryEnabled: true,
   morningSummaryTime: "08:30",
   reminderRule: "DAY_BEFORE",
