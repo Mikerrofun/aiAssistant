@@ -15,6 +15,13 @@
       "when": 1798028158927,
       "tag": "0001_voice_step_v2",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798029067493,
+      "tag": "0002_slim_pipeline_data",
+      "breakpoints": true
     }
   ]
 }

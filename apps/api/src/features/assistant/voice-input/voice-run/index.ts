@@ -35,6 +35,7 @@ export async function runVoiceRun(input: VoiceRunInput): Promise<VoiceRunResult>
       usage: sttResult.usage,
       requests: sttResult.requests,
       attemptedProviders: sttResult.attemptedProviders,
+      errors: sttResult.errors,
     };
     stt = completed;
 

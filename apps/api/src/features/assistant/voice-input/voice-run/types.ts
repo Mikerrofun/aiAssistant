@@ -22,6 +22,7 @@ export type CompletedSpeechToTextStep = {
   usage: SttTranscriptionResult["usage"];
   requests: number;
   attemptedProviders: SttTranscriptionResult["attemptedProviders"];
+  errors: SttTranscriptionResult["errors"];
 };
 
 export type SpeechToTextStep =

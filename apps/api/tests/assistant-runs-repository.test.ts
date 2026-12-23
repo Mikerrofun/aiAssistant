@@ -64,19 +64,7 @@ describe("assistantRunsRepository contracts", () => {
   });
 
   it("updates stage validation, text_before, and costs after STT", async () => {
-    const costs = {
-      speechToText: {
-        providerId: "openrouter" as const,
-        modelId: "openai/whisper-large-v3",
-        costUsd: 0.0001,
-        promptTokens: null,
-        completionTokens: null,
-        reasoningTokens: null,
-        requests: 1,
-        routingProvider: "deepinfra" as const,
-        durationSeconds: 2,
-      },
-    };
+    const costs = { speechToText: 0.0001 };
 
     await assistantRunsRepository.updateAfterSpeechToText("run-1", {
       textBefore: "привет мир",
@@ -91,35 +79,14 @@ describe("assistantRunsRepository contracts", () => {
   });
 
   it("updates stage saving with validation fields and accumulated costs", async () => {
-    const costs = {
-      speechToText: {
-        providerId: "openrouter" as const,
-        modelId: "openai/whisper-large-v3",
-        costUsd: 0.0001,
-        promptTokens: null,
-        completionTokens: null,
-        reasoningTokens: null,
-        requests: 1,
-        routingProvider: "deepinfra" as const,
-        durationSeconds: 2,
-      },
-      validationRun: {
-        providerId: "claudehub" as const,
-        modelId: "deepseek-v4.1-flash-1017",
-        costUsd: 0.0002,
-        promptTokens: 100,
-        completionTokens: 50,
-        reasoningTokens: 10,
-        requests: 1,
-      },
-    };
+    const costs = { speechToText: 0.0001, validationRun: 0.0002 };
 
     await assistantRunsRepository.updateAfterValidation("run-1", {
       textAfter: "привет земля",
       llmDiff: [{ input: "мир", replace: "земля" }],
       promptVersion: "2",
       contentHash: "hash",
-      pipelineStats: { inputSource: "voice" },
+      pipelineStats: { validationRun: ["llm_partial_edits"] },
       costs,
     });
 
@@ -129,7 +96,7 @@ describe("assistantRunsRepository contracts", () => {
       llmDiff: [{ input: "мир", replace: "земля" }],
       promptVersion: "2",
       contentHash: "hash",
-      pipelineStats: { inputSource: "voice" },
+      pipelineStats: { validationRun: ["llm_partial_edits"] },
       costs,
     });
   });

@@ -40,7 +40,7 @@
 2. Создаёт ровно одну запись `assistant_runs` со статусом `PROCESSING`.
 3. Вызывает `runVoiceRun()` с аудио или готовым текстом.
 4. Если ValidationRun завершился с `empty_text`, переводит эту же запись в `FAILED`.
-5. При успехе вызывает `persistAssistantRun()`. Одна DB-транзакция обновляет run в `DONE`, записывает финальный текст/diff/prompt version/pipeline stats, вставляет одну строку `assistant_costs`, добавляет один `assistant_context(IN_CONTEXT)` и архивирует старый контекст за окном последних 20 записей.
+5. При успехе вызывает `persistAssistantRun()`. Одна DB-транзакция обновляет run в `DONE`, записывает финальный текст/diff/prompt version/pipeline stats, `costs`, добавляет один `assistant_context(IN_CONTEXT)` и архивирует старый контекст за окном последних 20 записей.
 6. Возвращает `AssistantRunResult` со статусом, id, датой, source, textBefore/text, полным `voiceRun` и pipeline stats. HTTP-обёртки сохраняют прежний компактный ответ.
 
 При ошибке до финальной транзакции AssistantRun best-effort переводит ту же запись `PROCESSING` в `FAILED`. Для неуспешных прогонов строки costs и context не остаются. Подэтапы не обращаются к DB.
@@ -56,7 +56,7 @@
   textBefore: string;
   text: string;
   voiceRun: VoiceRunResult;
-  pipelineStats: PipelineStats & { inputSource; stages };
+  pipelineStats: PipelineStats | null; // { speechToText?: string[]; validationRun?: string[] }
 }
 ```
 
@@ -97,7 +97,7 @@ Validate и apply не дублируют regex-прохождение по од
 - `runAutofix` собирает `Map<ruleId, cachedMatches | undefined>` из фиксируемых error-нарушений и передаёт его в `applyRulesById`.
 - Правила с cached-путём (`s-fillers-always`, `d-repeated-words`, `d-false-start-dash/comma/fragment`, `d-empty-markers`, `m-invisible`, `m-replacement-char`) применяют снимки матчей через `collectMatchEdits` → `applyTextEdits` / `applyMatchesReverse` без повторного regex-exec. Для правил, которые работают вне защищённых токенов, снимки дополнительно фильтруются `filterProtectedMatches` (URL, e-mail, домены, пути не изменяются).
 - Если правило изменило текст, `applyRulesById` пересчитывает индексы кеша оставшихся правил по смещениям правок (`rebaseMatches`). При пересечении матча с правкой или после изменения текста некешируемым правилом кеш этого правила сбрасывается, и оно выполняется обычным regex-путём. Дубликаты правил в `CLEANUP_RULES` (`m-whitespace`, `m-blank-lines`) за один вызов применяются один раз.
-- `matches`/`matchesByRule` живут только внутри вызова пайплайна: `buildStats()` вырезает их из `pipeline_stats.validation`, поэтому в БД сохраняются только `criterion/count/samples/fixable/severity`.
+- `matches`/`matchesByRule` живут только внутри вызова пайплайна и в БД не сохраняются: `pipeline_stats` хранит только коды ошибок каждого этапа.
 
 Снимки не заменяют проверку: если cached-путь не дал правок, правило откатывается к обычному применению, а следующий проход Validate всё равно проверяет итоговый текст.
 
@@ -121,13 +121,13 @@ LLM должен вернуть только объект:
 
 `runDiffApply(autofix.text, llmRun)` — отдельный детерминированный шаг. `applyReplaceEdits()` принимает только непустой уникальный `input`, применяет последовательные замены и возвращает applied/skipped edits. Если получившийся текст пуст, этап откатывается к тексту после Autofix.
 
-Результат `DiffApplyResult` содержит `outcome: applied | unchanged | reverted`, `textBefore`, `candidateText`, безопасный `textAfter`, diff, applied и skipped. В `assistant_runs.llm_diff` сохраняется итоговый diff; в `pipeline_stats` сохраняются краткие метрики.
+Результат `DiffApplyResult` содержит `outcome: applied | unchanged | reverted`, `textBefore`, `candidateText`, безопасный `textAfter`, diff, applied и skipped. В `assistant_runs.llm_diff` сохраняется итоговый diff; в `pipeline_stats` сохраняются только коды ошибок этапа.
 
 ### 5.5 Итог ValidationRun
 
-`ValidationRunResult` включает итоговые `textBefore/textAfter`, `llmDiff`, `promptVersion`, `costs`, `stats` и `steps.cleaner/autofix/llmRun/diffApply`. LLM-ошибки и отклонённые edits сами по себе не валят прогон: применяется безопасный результат Autofix, а состояние `partial/reverted` и код ошибки остаются в stats. Исключение конфигурации prompt — отдельный сбой `prompt_not_configured`.
+`ValidationRunResult` включает итоговые `textBefore/textAfter`, `llmDiff`, `promptVersion`, `costs`, `pipelineStats` и `steps.cleaner/autofix/llmRun/diffApply`. LLM-ошибки и отклонённые edits сами по себе не валят прогон: применяется безопасный результат Autofix, а коды ошибок остаются в `pipelineStats`. Исключение конфигурации prompt — отдельный сбой `prompt_not_configured`.
 
-Cost ключ называется `validationRun` и сохраняет provider/model, стоимость, prompt/completion/reasoning tokens и число запросов. STT сейчас отдельной стоимости не имеет. В model registry профиль LLM пока называется `transcriptStep` для совместимости с текущими настройками; это имя профиля выбора модели, не отдельная запись run.
+`costs` — это `Partial<Record<"speechToText" | "validationRun", number | null>>`: по каждому этапу хранится только `costUsd`. Провайдеры, модели и токены не дублируются в run — они заданы в конфигах. STT пишет свою стоимость под ключом `speechToText`. В model registry профиль LLM пока называется `transcriptStep` для совместимости с текущими настройками; это имя профиля выбора модели, не отдельная запись run.
 
 ## 6. Prompt для ручного seed
 

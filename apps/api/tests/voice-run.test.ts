@@ -19,6 +19,7 @@ const sttResult: SttTranscriptionResult = {
   },
   requests: 1,
   attemptedProviders: ["deepinfra"],
+  errors: [],
 };
 
 describe("runVoiceRun", () => {
@@ -66,6 +67,7 @@ describe("runVoiceRun", () => {
       usage: { costUsd: 0.0001, durationSeconds: 1.5 },
       requests: 1,
       attemptedProviders: ["deepinfra"],
+      errors: [],
     });
     expect(result.outcome).toBe("ok");
     expect(result.source).toBe("voice");
@@ -80,6 +82,7 @@ describe("runVoiceRun", () => {
       usage: sttResult.usage,
       requests: 1,
       attemptedProviders: ["deepinfra"],
+      errors: [],
     });
     expect(result.steps.validationRun.steps.cleaner.text).toBeDefined();
     expect(result.steps.validationRun.steps.autofix.validation.ok).toBe(true);

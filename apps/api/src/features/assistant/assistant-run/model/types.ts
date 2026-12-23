@@ -1,6 +1,5 @@
-import type { AssistantCostBreakdown } from "@/features/assistant/models/types";
+import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
 import type { LlmEdit } from "@/features/assistant/voice-input/validation-run/llm-run/types";
-import type { PipelineStats } from "@/features/assistant/voice-input/lib/finalize/types";
 import type { VoiceRunResult } from "@/features/assistant/voice-input/voice-run/types";
 
 export type PersistSpeechToTextInput = {
@@ -13,7 +12,7 @@ export type PersistValidationResultInput = {
   llmDiff: LlmEdit[] | null;
   promptVersion: string;
   contentHash: string;
-  pipelineStats: Record<string, unknown>;
+  pipelineStats: PipelineStats | null;
   costs: AssistantCostBreakdown;
 };
 
@@ -33,8 +32,5 @@ export type AssistantRunResult = {
   textBefore: string;
   text: string;
   voiceRun: VoiceRunResult;
-  pipelineStats: PipelineStats & {
-    inputSource: VoiceRunResult["source"];
-    stages: { speechToText: "completed" | "skipped"; validationRun: "completed" };
-  };
+  pipelineStats: PipelineStats | null;
 };

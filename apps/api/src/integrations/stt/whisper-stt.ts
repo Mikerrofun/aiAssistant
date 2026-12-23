@@ -74,13 +74,21 @@ function parseTranscriptBody(body: string): { text: string | null; usage: unknow
   return { text: body, usage: undefined };
 }
 
+type SttCandidateResult = Omit<SttTranscriptionResult, "errors">;
+
+function sttErrorLabel(error: unknown): string {
+  if (error instanceof AdapterError) return error.code;
+  if (error instanceof Error) return error.message;
+  return "stt_error";
+}
+
 async function transcribeCandidateOnce(
   config: SttConfig,
   candidate: SttRoutingCandidate,
   audio: Buffer,
   format: string,
   durationMs?: number,
-): Promise<SttTranscriptionResult> {
+): Promise<SttCandidateResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), config.timeoutMs);
 
@@ -144,6 +152,7 @@ export const whisperStt: SttAdapter = {
     const config = getSttConfig();
     const format = AUDIO_FORMATS[baseMimeType(mimeType)] ?? "webm";
     const attemptedProviders: SttRoutingProviderId[] = [];
+    const errors: string[] = [];
     let requests = 0;
     let lastError: unknown;
 
@@ -161,9 +170,11 @@ export const whisperStt: SttAdapter = {
             ...result,
             requests,
             attemptedProviders: [...attemptedProviders],
+            errors: [...errors],
           };
         } catch (error) {
           lastError = error;
+          errors.push(sttErrorLabel(error));
         }
       }
     }

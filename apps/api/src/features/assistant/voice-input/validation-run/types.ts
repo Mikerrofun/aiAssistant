@@ -1,7 +1,6 @@
-import type { AssistantCostBreakdown } from "@/features/assistant/models/types";
+import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
 import type { AutofixResult } from "../lib/autofix/types";
 import type { CleanupResult } from "../lib/cleaner/types";
-import type { PipelineStats } from "../lib/finalize/types";
 import type { LlmCallModel, LlmEdit, LlmRunResult, SkippedEdit } from "./llm-run/types";
 
 export type PromptLookup = {
@@ -23,7 +22,7 @@ export type FinalizationResult = {
   llmDiff: LlmEdit[] | null;
   promptVersion: string | null;
   costs: AssistantCostBreakdown;
-  stats: PipelineStats;
+  pipelineStats: PipelineStats;
 };
 
 export type DiffApplyResult = {

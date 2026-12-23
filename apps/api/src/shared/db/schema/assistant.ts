@@ -1,5 +1,5 @@
 import type { AssistantRunSource, AssistantRunStage } from "@/entities/assistant-run/model/types";
-import type { AssistantCostBreakdown } from "@/features/assistant/models/types";
+import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
 import { sql } from "drizzle-orm";
 import {
   index,
@@ -43,7 +43,7 @@ export const assistantRuns = pgTable(
     llmDiff: jsonb("llm_diff").$type<{ input: string; replace: string }[] | null>(),
     contentHash: text("content_hash"),
     error: text("error"),
-    pipelineStats: jsonb("pipeline_stats").$type<Record<string, unknown> | null>(),
+    pipelineStats: jsonb("pipeline_stats").$type<PipelineStats | null>(),
     costs: jsonb("costs").$type<AssistantCostBreakdown>().notNull().default(sql`'{}'::jsonb`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

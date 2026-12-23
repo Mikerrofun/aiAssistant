@@ -72,6 +72,7 @@ describe("whisperStt fallback chain", () => {
       reasoningTokens: null,
       durationSeconds: 2.5,
     });
+    expect(result.errors).toEqual(["stt_http_error"]);
   });
 
   it("uses the documented JSON input_audio body with explicit provider routing", async () => {

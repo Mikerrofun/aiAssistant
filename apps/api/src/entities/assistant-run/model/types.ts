@@ -1,4 +1,4 @@
-import type { AssistantCostBreakdown } from "@/features/assistant/models/types";
+import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
 
 export type RunStatus = "PROCESSING" | "DONE" | "FAILED";
 
@@ -17,7 +17,7 @@ export type AssistantRun = {
   llmDiff: { input: string; replace: string }[] | null;
   contentHash: string | null;
   error: string | null;
-  pipelineStats: Record<string, unknown> | null;
+  pipelineStats: PipelineStats | null;
   costs: AssistantCostBreakdown;
   createdAt: Date;
 };

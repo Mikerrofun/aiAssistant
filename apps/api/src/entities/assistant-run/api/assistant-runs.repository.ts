@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/shared/db/client";
 import { assistantRuns } from "@/shared/db/schema";
-import type { AssistantCostBreakdown } from "@/features/assistant/models/types";
+import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
 import type { LlmEdit } from "@/features/assistant/voice-input/validation-run/llm-run/types";
 import type {
   AssistantRun,
@@ -27,7 +27,7 @@ export type UpdateAfterValidationInput = {
   llmDiff: LlmEdit[] | null;
   promptVersion: string;
   contentHash: string;
-  pipelineStats: Record<string, unknown>;
+  pipelineStats: PipelineStats | null;
   costs: AssistantCostBreakdown;
 };
 

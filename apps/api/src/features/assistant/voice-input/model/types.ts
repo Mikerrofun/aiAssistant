@@ -26,6 +26,7 @@ export type SttTranscriptionResult = {
   usage: SttUsage;
   requests: number;
   attemptedProviders: SttRoutingProviderId[];
+  errors: string[];
 };
 
 export type SttAdapter = {

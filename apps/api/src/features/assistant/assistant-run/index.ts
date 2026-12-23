@@ -1,4 +1,4 @@
-import type { AssistantCostBreakdown, AssistantStageCost } from "../models/types";
+import type { AssistantCostBreakdown, PipelineStats } from "../models/types";
 import { finalizeAssistantRun, persistSpeechToTextResult, persistValidationResult } from "./model/persist-run";
 import { createProcessingRunOrThrow, getMainAssistantOrThrow, safeFailRun } from "./model/process-run";
 import { ASSISTANT_RUN_SOURCE, ASSISTANT_RUN_STAGE } from "./model/config";
@@ -13,11 +13,6 @@ import { AppError } from "@/shared/lib/errors";
 export type AssistantRunInput =
   | { source: "voice"; input: VoiceInputRequest }
   | { source: "text"; input: TextInputRequest & { text: string } };
-
-type CompletedSpeechToTextStep = Extract<
-  VoiceRunResult["steps"]["speechToText"],
-  { status: "completed" }
->;
 
 function toVoiceRunInput(input: AssistantRunInput, observers?: VoiceRunObservers): VoiceRunInput {
   if (input.source === "voice") {
@@ -35,29 +30,13 @@ function toVoiceRunInput(input: AssistantRunInput, observers?: VoiceRunObservers
   return { source: "text", text: input.input.text, deps: input.input.deps };
 }
 
-function getPipelineStats(voiceRun: VoiceRunResult): AssistantRunResult["pipelineStats"] {
-  return {
-    ...voiceRun.steps.validationRun.stats,
-    inputSource: voiceRun.source,
-    stages: {
-      speechToText: voiceRun.steps.speechToText.status,
-      validationRun: "completed",
-    },
-  };
-}
-
-function buildSpeechToTextCost(step: CompletedSpeechToTextStep): AssistantStageCost {
-  return {
-    providerId: step.providerId,
-    modelId: step.modelId,
-    costUsd: step.usage.costUsd,
-    promptTokens: step.usage.promptTokens,
-    completionTokens: step.usage.completionTokens,
-    reasoningTokens: step.usage.reasoningTokens,
-    requests: step.requests,
-    routingProvider: step.routingProvider,
-    durationSeconds: step.usage.durationSeconds,
-  };
+function getPipelineStats(voiceRun: VoiceRunResult): PipelineStats | null {
+  const stats: PipelineStats = { ...voiceRun.steps.validationRun.pipelineStats };
+  const speechToText = voiceRun.steps.speechToText;
+  if (speechToText.status === "completed" && speechToText.errors.length > 0) {
+    stats.speechToText = speechToText.errors;
+  }
+  return Object.keys(stats).length > 0 ? stats : null;
 }
 
 export async function runAssistantRun(input: AssistantRunInput): Promise<AssistantRunResult> {
@@ -72,7 +51,7 @@ export async function runAssistantRun(input: AssistantRunInput): Promise<Assista
   const costs: AssistantCostBreakdown = {};
   const observers: VoiceRunObservers = {
     onTranscript: async (event) => {
-      costs.speechToText = buildSpeechToTextCost(event.speechToText);
+      costs.speechToText = event.speechToText.usage.costUsd;
       await persistSpeechToTextResult(runId, {
         textBefore: event.transcript,
         costs: { ...costs },

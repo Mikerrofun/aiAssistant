@@ -88,6 +88,7 @@ const sttResult: SttTranscriptionResult = {
   },
   requests: 1,
   attemptedProviders: ["deepinfra"],
+  errors: [],
 };
 
 function makeDeps(options?: { rawContent?: string; promptsAvailable?: boolean }): ValidationRunDeps {
@@ -190,19 +191,7 @@ describe("runAssistantRun persistence lifecycle", () => {
 
     expect(h.runs.updateAfterSpeechToText).toHaveBeenCalledWith("run-1", {
       textBefore: "привет мир",
-      costs: {
-        speechToText: {
-          providerId: "openrouter",
-          modelId: "openai/whisper-large-v3",
-          costUsd: 0.0001,
-          promptTokens: null,
-          completionTokens: null,
-          reasoningTokens: null,
-          requests: 1,
-          routingProvider: "deepinfra",
-          durationSeconds: 2.5,
-        },
-      },
+      costs: { speechToText: 0.0001 },
     });
 
     expect(h.runs.updateAfterValidation).toHaveBeenCalledTimes(1);
@@ -213,27 +202,8 @@ describe("runAssistantRun persistence lifecycle", () => {
       llmDiff: [{ input: "мир", replace: "земля" }],
       promptVersion: "2",
       contentHash: hashTranscript("привет земля"),
-      pipelineStats: {
-        inputSource: "voice",
-        stages: { speechToText: "completed", validationRun: "completed" },
-      },
-    });
-    expect(validationPayload.costs.speechToText).toMatchObject({
-      modelId: "openai/whisper-large-v3",
-      routingProvider: "deepinfra",
-      costUsd: 0.0001,
-    });
-    expect(validationPayload.costs.validationRun).toMatchObject({
-      providerId: "claudehub",
-      modelId: "deepseek-v4.1-flash-1017",
-      costUsd: 0.0002,
-      promptTokens: 100,
-      completionTokens: 50,
-      reasoningTokens: 10,
-      requests: 1,
-    });
-    expect(validationPayload.costs.validationRun.usageByModel).toMatchObject({
-      "deepseek-v4.1-flash-1017": { costUsd: 0.0002, requests: 1 },
+      pipelineStats: null,
+      costs: { speechToText: 0.0001, validationRun: 0.0002 },
     });
 
     expect(h.txState.updateSet).toEqual({
@@ -286,7 +256,7 @@ describe("runAssistantRun persistence lifecycle", () => {
     expect(h.runs.updateAfterSpeechToText).not.toHaveBeenCalled();
     expect(h.runs.updateAfterValidation).toHaveBeenCalledTimes(1);
     expect(h.runs.updateAfterValidation.mock.calls[0][1].costs).not.toHaveProperty("speechToText");
-    expect(h.runs.updateAfterValidation.mock.calls[0][1].costs.validationRun).toBeDefined();
+    expect(h.runs.updateAfterValidation.mock.calls[0][1].costs.validationRun).toBe(0.0002);
     expect(h.txState.updateSet).toEqual({ status: "DONE", stage: "done", error: null });
   });
 
@@ -305,9 +275,7 @@ describe("runAssistantRun persistence lifecycle", () => {
 
     expect(h.runs.updateAfterSpeechToText).toHaveBeenCalledWith("run-1", {
       textBefore: "...",
-      costs: {
-        speechToText: expect.objectContaining({ costUsd: 0.0003 }),
-      },
+      costs: { speechToText: 0.0003 },
     });
     expect(h.runs.failRun).toHaveBeenCalledWith("run-1", { error: "empty_transcript" });
     expect(h.runs.updateAfterValidation).not.toHaveBeenCalled();
