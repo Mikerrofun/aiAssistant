@@ -1,0 +1,102 @@
+# ProjectMap — карта документации и текущего состояния проекта
+
+**Дата сверки с кодом:** 24.12.2026
+
+Единая карта всех `.md`-документов репозитория и краткий срез того, что уже реализовано в коде.
+
+## Обозначения статусов
+
+- **Актуальная** — соответствует текущему коду и/или остаётся действующим справочником без противоречий.
+- **Частично** — основа верна, но часть деталей устарела или не отражает последние изменения в коде/БД.
+- **Неактуальная** — исторический план, устаревшая заглушка или документ, чьи утверждения уже не соответствуют текущему состоянию репозитория.
+
+---
+
+## 1. Карта документации
+
+| Дока | Где находится | Статус | Кратко по ней и расхождения с кодом |
+|---|---|---|---|
+| `README.md` (карта `docs/`) | [`docs/README.md`](README.md) | Частично | Оглавление раздела `docs/` и правила размещения документов. Не содержит `VoiceStepV2.md`, `voice-step-v2-plan.md`, `feature/README.md`, `ProjectsLittleData.md` и `ProjectMap.md`; ошибочно указывает, что `VoiceValidation.md` загружается только вручную. |
+| `MainPlan.md` | [`docs/MainPlan.md`](MainPlan.md) | Частично | Главный технический план всего продукта (Telegram Bot + Mini App, AI-оркестратор, подтверждения, проекты, RAG, задачи, уведомления, маркетинг, аудит, настройки, этапы 0–11, открытые вопросы). Как целевое ТЗ актуален, но архитектурно описывает единый Next.js проект с `src/server/`, тогда как по факту сделан монорепозиторий `apps/web` + `apps/api` (Fastify). Большая часть модулей ещё не реализована. |
+| `MAIN_FRONTEND_VISION.md` | [`docs/frontend/MAIN_FRONTEND_VISION.md`](frontend/MAIN_FRONTEND_VISION.md) | Частично | Обзор фронтенда: FSD-слои, маршруты App Router, Zustand-сторы, фичи, потоки данных. Расходится с кодом: указывает пути `src/...` вместо `apps/web/src/...`, пишет «Backend/API/БД нет», описывает удалённые `src/mock`, `public/mock` и `features/voice-draft-review`, а также заглушечный рекордер без `MediaRecorder`. Не описывает добавленные `features/assistant-models`, `shared/api/base-url.ts` и реальную интеграцию `/voice` и `/voice/review` с API. |
+| `README.md` (transcript-agent) | [`docs/transcript-agent/README.md`](transcript-agent/README.md) | Частично | Границы и структура раздела transcript agent (верно указывает монорепо `apps/web` + `apps/api` и разделение OpenRouter/ClaudeHub). Устарел: в таблице нет `VoiceStepV2.md` и `voice-step-v2-plan.md`; упоминается удалённая таблица `assistant_costs` (удалена в миграции `0001_voice_step_v2.sql`). |
+| `README.md` (feature) | [`docs/transcript-agent/feature/README.md`](transcript-agent/feature/README.md) | Частично | Оглавление реализованных возможностей transcript agent (`VoiceStep.md` и `VoiceStepV2.md`). Корректно направляет между ними, но не отражает упрощение `costs` и `pipeline_stats` из миграции `0002_slim_pipeline_data.sql`. |
+| `VoiceStep.md` | [`docs/transcript-agent/feature/VoiceStep.md`](transcript-agent/feature/VoiceStep.md) | Частично | Архитектура пайплайна `AssistantRun → VoiceRun → ValidationRun`, контракты этапов, Cleaner/Autofix (включая кеш матчей), LLM Run, DiffApply, коды ошибок и бенчмарк `Data/voice-step/`. Смешанное состояние: формат `costs` и `pipelineStats` уже частично обновлён под миграцию `0002`, но persistence всё ещё описан как одна финальная транзакция (до V2), а в §6 указано, что `seed.ts` не добавляет `voice_validation` (по факту уже добавляет версию `2`). |
+| `VoiceStepV2.md` | [`docs/transcript-agent/feature/VoiceStepV2.md`](transcript-agent/feature/VoiceStepV2.md) | Частично | Подробное описание V2: инкрементальная запись прогресса `stage` (`stt → validation → saving → done`), `observers.onTranscript`, `withDbRetry`, fallback-цепочки LLM (`deepseek-v4.1-flash-1017` → `Qwen-3.8-Max` → `kimi-k3.1-pro`) и STT (`STT_CHAIN`), удаление `assistant_costs` и `updated_at`. Устарела в части структуры `costs` и `pipeline_stats`: в коде после `0002_slim_pipeline_data.sql` `costs` хранит только `number \| null` по этапам (без `providerId`, `modelId`, `requests`, `usageByModel`), а `pipeline_stats` — только массивы кодов ошибок `string[]`. |
+| `transcript-step-plan.md` | [`docs/transcript-agent/plan/transcript-step-plan.md`](transcript-agent/plan/transcript-step-plan.md) | Неактуальная | Первоначальный пошаговый план среза 1 (реализован и помечен внутри как историческая спецификация). Описывает старую папку `server/`, Groq для STT, старый промпт `transcript_cleanup`, таблицу `assistant_costs` и план удаления моков. |
+| `voice-step-v2-plan.md` | [`docs/transcript-agent/plan/voice-step-v2-plan.md`](transcript-agent/plan/voice-step-v2-plan.md) | Неактуальная | План реализации VoiceStep V2 — внутри помечен как «не реализовано», но по факту уже выполнен (миграция `0001_voice_step_v2.sql`, инкрементальный прогресс, `withDbRetry`, fallback LLM и STT есть в коде), а формат `costs`/`pipeline_stats` затем дополнительно упрощён в `0002_slim_pipeline_data.sql`. |
+| `README.md` (refactoring) | [`docs/transcript-agent/refactoring/README.md`](transcript-agent/refactoring/README.md) | Неактуальная | Заглушка раздела рефакторинга. Единственный указанный кандидат («удаление моков и `voice-draft-review`») уже выполнен в `apps/web`. |
+| `VoiceValidation.md` | [`docs/Prompt/VoiceValidation.md`](Prompt/VoiceValidation.md) | Частично | System-промпт `voice_validation` для JSON diff в LLM-этапе ValidationRun. Текст промпта актуален и напрямую читается скриптами `Data/voice-step/run-benchmark.ts` и `apps/api/src/scripts/update-voice-validation-prompt.ts`. Устарели служебные пометки: `Suggested file_version: 1` и «не сидится автоматически» — в `apps/api/src/shared/db/seed.ts` и `update-voice-validation-prompt.ts` уже используется версия `2`. |
+| `ProjectsLittleData.md` | [`ProjectsLittleData.md`](../ProjectsLittleData.md) | Актуальная | Реестр 5 проектов верхнего уровня («Саморазвитие», «Движение „Здоровье Здоровых“», «Impact комитет», «Экстракт», «Ремонт»), их внутренняя структура и правила классификации материалов (версия 1.0). В `docs/README.md` пока не упомянут. |
+| `AGENTS.md` (корень) | [`AGENTS.md`](../AGENTS.md) | Актуальная | Автогенерируемые правила Next.js для AI-агентов (предупреждение о breaking changes и `node_modules/next/dist/docs/`). |
+| `AGENTS.md` (web) | [`apps/web/AGENTS.md`](../apps/web/AGENTS.md) | Актуальная | Такая же автогенерируемая копия правил Next.js внутри `apps/web`. |
+
+---
+
+## 2. Что уже есть в проекте
+
+### Общая структура
+
+Монорепозиторий на `pnpm` workspaces (`pnpm-workspace.yaml`):
+
+- `apps/web` — Next.js 16 (App Router), React 19, TypeScript 7, Tailwind CSS v4, Zustand 5, SWR.
+- `apps/api` — Fastify 5, TypeScript 5.9, Drizzle ORM, PostgreSQL (`pg`), Zod, Vitest.
+- `Data/voice-step` — набор из 20 тестовых кейсов (`benchmark-run.json`) и CLI-бенчмарк пайплайна без БД (`run-benchmark.ts`, команда `pnpm benchmark:voice`).
+- `docs` — документация проекта.
+
+### Бэкенд (`apps/api`)
+
+Реализован **transcript agent** (приём голоса/текста → очистка → сохранение в БД → история → список моделей):
+
+- **HTTP-эндпоинты** (`apps/api/src/app/routes/`):
+  - `POST /api/voice/transcriptions` — приём аудио (`multipart/form-data`, валидация MIME/размера/длительности).
+  - `POST /api/assistant/text-inputs` — приём готового текста (пропускает STT).
+  - `GET /api/assistant/runs` и `GET /api/assistant/runs/:id` — история успешных прогонов (`DONE`).
+  - `GET /api/assistant/models` — публичная конфигурация провайдеров, моделей и цепочек из реестра.
+- **Пайплайн обработки** (`apps/api/src/features/assistant/`):
+  - `assistant-run` — оркестратор с инкрементальной записью прогресса (`stt → validation → saving → done`), `withDbRetry` и финальной транзакцией (статус `DONE` + добавление в `assistant_context` с окном 20 записей).
+  - `voice-run` — STT через OpenRouter (аудио не сохраняется), вызов `observers.onTranscript` до проверки `hasLetters`, передача текста в ValidationRun.
+  - `validation-run` — `Cleaner → Autofix (Validate ⇄ починка, с кешем матчей) → LLM Run (JSON diff + self-repair + guard) → DiffApply`.
+  - `models/registry.ts` — единый реестр моделей и fallback-цепочек:
+    - STT (`STT_CHAIN`): `openai/whisper-large-v3` (`deepinfra`) → `openai/whisper-large-v3` (`together`) → `openai/whisper-large-v3-turbo` (`deepinfra`).
+    - LLM (`BASE_CASES.transcriptStep`): `deepseek-v4.1-flash-1017` → `Qwen-3.8-Max` → `kimi-k3.1-pro` (через ClaudeHub).
+- **Схема БД и миграции** (`apps/api/src/shared/db/schema/`, `apps/api/drizzle/`):
+  - Таблицы: `assistants`, `assistant_runs`, `assistant_context`, `prompts`.
+  - Миграции: `0000_spooky_venus.sql` (базовая схема), `0001_voice_step_v2.sql` (поля `source`, `stage`, `costs`, удаление `updated_at` и `assistant_costs`), `0002_slim_pipeline_data.sql` (упрощение `costs` до `number | null` по этапам и `pipeline_stats` до массивов кодов ошибок `string[]`).
+- **Скрипты** (`apps/api/src/scripts/`): `migrate.ts`, `seed.ts` (добавляет `main`-ассистента, промпты `assistant_main` v1 и `voice_validation` v2), `verify-seed.ts`, `update-voice-validation-prompt.ts`.
+- **Тесты** (`apps/api/tests/`): 11 Vitest-файлов (`assistant-run-persistence`, `assistant-runs-repository`, `claudehub-llm`, `cleaner`, `diff-llm`, `finalization`, `retry-window`, `stt-fallback`, `transcript-guard`, `validate`, `voice-run`).
+
+### Фронтенд (`apps/web`)
+
+- **Каркас и FSD-слои:** `app`, `views`, `widgets`, `features`, `entities`, `shared`. Мобильная оболочка `AppShell` (`max-w-[430px]`) с `ScreenHeader`, `BottomNav` и `QuickActionsSheet`.
+- **Маршруты** (`apps/web/src/app/`):
+  - `/` (главная), `/summary` (сводка задач),
+  - `/projects`, `/projects/new`, `/projects/[id]`,
+  - `/tasks/new`, `/tasks/[id]`,
+  - `/content`, `/content/generate`, `/content/posts/[id]`, `/content/posts/[id]/versions`, `/content/sources`,
+  - `/voice`, `/voice/review`,
+  - `/settings` и подстраницы (`profile`, `ai`, `notifications`, `storage`, `balance`, `bot-commands`, `audit`).
+- **Подключено к реальному API:**
+  - `/voice` и `/voice/review` — реальный `MediaRecorder` (`features/voice-recording`), отправка аудио и загрузка истории прогонов из `apps/api`.
+  - `/settings/ai` (через `features/assistant-models` и `app/api/assistant/models/route.ts`) — отображение конфигурации моделей.
+- **Пока только UI + клиентские Zustand-сторы (без бэкенда и без персистентности):**
+  - `entities/`: `task`, `project`, `marketing`, `audit`, `billing`, `settings`.
+  - `features/`: `content-generation`, `marketing-ideas`, `post-editor`, `project-entries`, `project-form`, `sources`, `task-form`.
+- **Удалено относительно старых док:** `apps/web/src/mock`, `apps/web/public`, `features/voice-draft-review` больше не существуют.
+
+### Что ещё не реализовано (из `MainPlan.md`)
+
+- Telegram-бот, webhook, проверка `initData` и allowlist одного пользователя.
+- Главный AI-оркестратор (intent classification, proposals, уточнения, подтверждения).
+- Бэкенд и таблицы БД для проектов, задач, файлов/вложений, проектного RAG (FTS + vectors + RRF + rerank), маркетинга, уведомлений, аудита и настроек.
+- Фоновый worker, очереди, напоминания, ежедневные сводки, парсинг Telegram (MTProto) / MAX / сайтов.
+- Генерация публикаций и изображений на сервере.
+
+---
+
+## 3. Что стоит обновить в доках в первую очередь
+
+1. Актуализировать [`VoiceStepV2.md`](transcript-agent/feature/VoiceStepV2.md) и [`VoiceStep.md`](transcript-agent/feature/VoiceStep.md) под фактическую схему после `0002_slim_pipeline_data.sql` (`costs`: `number | null`, `pipeline_stats`: `string[]`) и автосид `voice_validation` v2.
+2. Пометить [`voice-step-v2-plan.md`](transcript-agent/plan/voice-step-v2-plan.md) как реализованный (как сделано в `transcript-step-plan.md`).
+3. Обновить [`MAIN_FRONTEND_VISION.md`](frontend/MAIN_FRONTEND_VISION.md): убрать разделы про `src/mock` и `voice-draft-review`, описать реальный `MediaRecorder` и интеграцию с `apps/api`.
+4. Синхронизировать [`docs/README.md`](README.md), [`docs/transcript-agent/README.md`](transcript-agent/README.md), [`docs/transcript-agent/refactoring/README.md`](transcript-agent/refactoring/README.md) и пометку о версии/сиде в [`VoiceValidation.md`](Prompt/VoiceValidation.md).
