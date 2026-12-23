@@ -1,7 +1,8 @@
 import type { LlmUsage } from "@/features/assistant/models/types";
-import { getLlmConfig, type LlmConfig } from "./config";
+import { BASE_CASES, type ModelDefinition } from "@/features/assistant/models/registry";
+import { getLlmConfig, getLlmConfigForModel, type LlmConfig } from "./config";
 import type { ChatMessage, LlmCallModel } from "@/features/assistant/voice-input/validation-run/llm-run/types";
-import { AdapterError } from "@/shared/lib/errors";
+import { AdapterError, ConfigError } from "@/shared/lib/errors";
 import { withRetry } from "@/shared/lib/retry";
 
 export type ChatCompletionResult = {
@@ -9,6 +10,8 @@ export type ChatCompletionResult = {
   reasoning: string | null;
   model: string | null;
   usage: LlmUsage;
+  attemptedModels?: string[];
+  fallbackUsed?: boolean;
 };
 
 type ClaudeHubChunk = {
@@ -230,4 +233,44 @@ export async function chatCompletion(input: {
   return withRetry(() => requestCompletion(config, input.messages));
 }
 
-export const claudeHubLlm: LlmCallModel = (input) => chatCompletion({ messages: input.messages });
+export type LlmCompletionFn = (
+  messages: ChatMessage[],
+  config: LlmConfig,
+) => Promise<ChatCompletionResult>;
+
+export async function chatCompletionWithFallback(
+  input: { messages: ChatMessage[] },
+  complete: LlmCompletionFn = (messages, config) => chatCompletion({ messages, config }),
+  models: readonly ModelDefinition[] = BASE_CASES.transcriptStep.models,
+): Promise<ChatCompletionResult> {
+  if (models.length === 0) {
+    throw new ConfigError("Не задана цепочка LLM-моделей transcriptStep");
+  }
+
+  const attemptedModels: string[] = [];
+  let lastError: unknown;
+
+  for (let index = 0; index < models.length; index++) {
+    const model = models[index];
+    attemptedModels.push(model.id);
+    try {
+      const config = getLlmConfigForModel(model);
+      const result = await complete(input.messages, config);
+      return {
+        ...result,
+        model: result.model ?? model.id,
+        attemptedModels: [...attemptedModels],
+        fallbackUsed: index > 0,
+      };
+    } catch (error) {
+      if (error instanceof ConfigError) throw error;
+      lastError = error;
+    }
+  }
+
+  throw lastError ?? new Error("llm_unavailable");
+}
+
+export const claudeHubLlm: LlmCallModel = async (input) => {
+  return chatCompletionWithFallback({ messages: input.messages });
+};

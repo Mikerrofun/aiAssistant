@@ -1,31 +1,94 @@
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/shared/db/client";
 import { assistantRuns } from "@/shared/db/schema";
-import type { AssistantRun, DoneRunSummary } from "../model/types";
+import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
+import type { LlmEdit } from "@/features/assistant/voice-input/validation-run/llm-run/types";
+import type {
+  AssistantRun,
+  AssistantRunSource,
+  AssistantRunStage,
+  DoneRunSummary,
+} from "../model/types";
+
+export type CreateProcessingRunInput = {
+  assistantId: string;
+  source: AssistantRunSource;
+  stage: AssistantRunStage;
+  textBefore: string | null;
+};
+
+export type UpdateAfterSpeechToTextInput = {
+  textBefore: string;
+  costs: AssistantCostBreakdown;
+};
+
+export type UpdateAfterValidationInput = {
+  textAfter: string;
+  llmDiff: LlmEdit[] | null;
+  promptVersion: string;
+  contentHash: string;
+  pipelineStats: PipelineStats | null;
+  costs: AssistantCostBreakdown;
+};
 
 export const assistantRunsRepository = {
-  async createProcessing(assistantId: string): Promise<AssistantRun> {
+  async createProcessing(input: CreateProcessingRunInput): Promise<AssistantRun> {
     const [row] = await getDb()
       .insert(assistantRuns)
-      .values({ assistantId, status: "PROCESSING" })
+      .values({
+        assistantId: input.assistantId,
+        status: "PROCESSING",
+        source: input.source,
+        stage: input.stage,
+        textBefore: input.textBefore,
+        costs: {},
+      })
       .returning();
     return row;
   },
 
-  async failRun(
-    id: string,
-    input: { error: string; textBefore?: string; pipelineStats?: Record<string, unknown> },
-  ): Promise<void> {
+  async updateAfterSpeechToText(id: string, input: UpdateAfterSpeechToTextInput): Promise<void> {
+    const updated = await getDb()
+      .update(assistantRuns)
+      .set({
+        stage: "validation",
+        textBefore: input.textBefore,
+        costs: input.costs,
+      })
+      .where(and(eq(assistantRuns.id, id), eq(assistantRuns.status, "PROCESSING")))
+      .returning({ id: assistantRuns.id });
+
+    if (updated.length === 0) {
+      throw new Error("run_not_processing");
+    }
+  },
+
+  async updateAfterValidation(id: string, input: UpdateAfterValidationInput): Promise<void> {
+    const updated = await getDb()
+      .update(assistantRuns)
+      .set({
+        stage: "saving",
+        textAfter: input.textAfter,
+        llmDiff: input.llmDiff,
+        promptVersion: input.promptVersion,
+        contentHash: input.contentHash,
+        pipelineStats: input.pipelineStats,
+        costs: input.costs,
+      })
+      .where(and(eq(assistantRuns.id, id), eq(assistantRuns.status, "PROCESSING")))
+      .returning({ id: assistantRuns.id });
+
+    if (updated.length === 0) {
+      throw new Error("run_not_processing");
+    }
+  },
+
+  async failRun(id: string, input: { error: string }): Promise<void> {
     await getDb()
       .update(assistantRuns)
       .set({
         status: "FAILED",
         error: input.error,
-        textBefore: input.textBefore ?? null,
-        textAfter: null,
-        contentHash: null,
-        pipelineStats: input.pipelineStats ?? null,
-        updatedAt: new Date(),
       })
       .where(and(eq(assistantRuns.id, id), eq(assistantRuns.status, "PROCESSING")));
   },

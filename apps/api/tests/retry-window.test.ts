@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { selectContextWindow } from "@/entities/assistant-context/model/window";
 import { AdapterError } from "@/shared/lib/errors";
-import { withRetry } from "@/shared/lib/retry";
+import { isRetryableDbError, withDbRetry, withRetry } from "@/shared/lib/retry";
 
 describe("withRetry", () => {
   beforeEach(() => {
@@ -75,6 +75,49 @@ describe("withRetry", () => {
     expect(calls).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
     await expect(promise).resolves.toBe(2);
+  });
+
+  it("withDbRetry makes three attempts with a 1 second pause for Postgres connection errors", async () => {
+    let calls = 0;
+    const pgError = Object.assign(new Error("connection terminated"), { code: "57P03" });
+    const promise = withDbRetry(async () => {
+      calls++;
+      throw pgError;
+    });
+    const assertion = expect(promise).rejects.toThrow("connection terminated");
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(calls).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toBe(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    await assertion;
+    expect(calls).toBe(3);
+  });
+
+  it("withDbRetry does not retry uniqueness and constraint violations", async () => {
+    let calls = 0;
+    await expect(
+      withDbRetry(async () => {
+        calls++;
+        throw Object.assign(new Error("duplicate key value"), { code: "23505" });
+      }),
+    ).rejects.toThrow("duplicate key value");
+    expect(calls).toBe(1);
+  });
+
+  it("isRetryableDbError recognizes connection/unavailability codes only", () => {
+    expect(isRetryableDbError({ code: "08006" })).toBe(true);
+    expect(isRetryableDbError({ code: "08003" })).toBe(true);
+    expect(isRetryableDbError({ code: "57P01" })).toBe(true);
+    expect(isRetryableDbError({ code: "57P02" })).toBe(true);
+    expect(isRetryableDbError({ code: "57P03" })).toBe(true);
+    expect(isRetryableDbError({ code: "53300" })).toBe(true);
+    expect(isRetryableDbError({ code: "23505" })).toBe(false);
+    expect(isRetryableDbError({ code: "23503" })).toBe(false);
+    expect(isRetryableDbError({ cause: { code: "ECONNRESET" } })).toBe(true);
   });
 });
 

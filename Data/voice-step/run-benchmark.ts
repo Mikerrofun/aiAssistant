@@ -3,7 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { claudeHubLlm } from "../../apps/api/src/integrations/llm/openai-compatible-llm";
-import { MODEL_CATALOG } from "../../apps/api/src/features/assistant/models/registry";
+import { loadProjectEnv } from "../../apps/api/src/shared/lib/load-env";
+import { BASE_CASES } from "../../apps/api/src/features/assistant/models/registry";
 import { runAutofix } from "../../apps/api/src/features/assistant/voice-input/lib/autofix";
 import { hasViolation, validate } from "../../apps/api/src/features/assistant/voice-input/lib/autofix/validate";
 import { runCleanup } from "../../apps/api/src/features/assistant/voice-input/lib/cleaner";
@@ -15,6 +16,10 @@ type BenchmarkExpect = {
   initialCriteria?: string[];
   cleanerChanged?: boolean;
   autofixOk?: boolean;
+  llmMustChange?: boolean;
+  llmMustContain?: string[];
+  llmMustNotContain?: string[];
+  llmPreserve?: string[];
 };
 
 type BenchmarkCase = {
@@ -38,6 +43,9 @@ type CaseResult = {
   kind: BenchmarkCase["kind"];
   passed: boolean;
   issues: string[];
+  llmChecked: boolean;
+  llmPassed?: boolean;
+  llmIssues: string[];
   initialCriteria: string[];
   initialOk: boolean;
   cleanerChangedRules: string[];
@@ -86,7 +94,7 @@ async function loadValidationPrompt(): Promise<string | null> {
   try {
     const markdown = await readFile(path.resolve(here, "../../docs/Prompt/VoiceValidation.md"), "utf8");
     const match = markdown.match(/```text\r?\n([\s\S]*?)```/);
-    return match ? match[1].trim() : null;
+    return match ? match[1].replace(/\r\n/g, "\n").trim() : null;
   } catch {
     return null;
   }
@@ -95,6 +103,16 @@ async function loadValidationPrompt(): Promise<string | null> {
 function short(value: string, maxLength = 80): string {
   const singleLine = value.replace(/\s+/g, " ").trim();
   return singleLine.length > maxLength ? `${singleLine.slice(0, maxLength - 1)}…` : singleLine;
+}
+
+function hasLlmExpectations(expect?: BenchmarkExpect): boolean {
+  if (!expect) return false;
+  return (
+    expect.llmMustChange !== undefined ||
+    (expect.llmMustContain?.length ?? 0) > 0 ||
+    (expect.llmMustNotContain?.length ?? 0) > 0 ||
+    (expect.llmPreserve?.length ?? 0) > 0
+  );
 }
 
 function checkExpectations(input: {
@@ -127,6 +145,40 @@ function checkExpectations(input: {
   return issues;
 }
 
+function checkLlmExpectations(input: {
+  item: BenchmarkCase;
+  autofixText: string;
+  textAfter: string;
+}): string[] {
+  const issues: string[] = [];
+  const { expect } = input.item;
+  if (!expect) return issues;
+
+  const changed = input.textAfter !== input.autofixText;
+  if (expect.llmMustChange === true && !changed) {
+    issues.push("LLM не изменил текст (ожидались правки)");
+  }
+  if (expect.llmMustChange === false && changed) {
+    issues.push("LLM изменил текст, хотя ожидалось без изменений");
+  }
+  for (const fragment of expect.llmMustContain ?? []) {
+    if (!input.textAfter.includes(fragment)) {
+      issues.push(`LLM: в итоге отсутствует ожидаемый фрагмент "${fragment}"`);
+    }
+  }
+  for (const fragment of expect.llmMustNotContain ?? []) {
+    if (input.textAfter.includes(fragment)) {
+      issues.push(`LLM: в итоге остался запрещённый фрагмент "${fragment}"`);
+    }
+  }
+  for (const fact of expect.llmPreserve ?? []) {
+    if (!input.textAfter.includes(fact)) {
+      issues.push(`LLM: потерян обязательный факт "${fact}"`);
+    }
+  }
+  return issues;
+}
+
 async function runCase(
   item: BenchmarkCase,
   options: { noLlm: boolean; prompt: string | null },
@@ -136,7 +188,7 @@ async function runCase(
   const cleanup = runCleanup(item.text);
   const autofix = runAutofix(cleanup.text, item.text.length);
   const autofixCriteria = autofix.validation.violations.map((violation) => violation.criterion);
-  const issues = checkExpectations({
+  const baseIssues = checkExpectations({
     item,
     initialOk: initial.ok,
     initialCriteria,
@@ -149,6 +201,8 @@ async function runCase(
   let llmEdits: number | undefined;
   let llmApplied: number | undefined;
   let textAfter = autofix.text;
+  let llmChecked = false;
+  let llmIssues: string[] = [];
 
   if (!options.noLlm && options.prompt && !hasViolation(autofix.validation, "V16")) {
     const llmRun = await runLlmRun({
@@ -162,13 +216,23 @@ async function runCase(
     llmEdits = llmRun.edits?.length ?? 0;
     llmApplied = diffApply.applied;
     textAfter = diffApply.textAfter;
+
+    if (hasLlmExpectations(item.expect)) {
+      llmChecked = true;
+      llmIssues = checkLlmExpectations({ item, autofixText: autofix.text, textAfter });
+    }
   }
+
+  const issues = [...baseIssues, ...llmIssues];
 
   return {
     id: item.id,
     kind: item.kind,
     passed: issues.length === 0,
     issues,
+    llmChecked,
+    ...(llmChecked ? { llmPassed: llmIssues.length === 0 } : {}),
+    llmIssues,
     initialCriteria,
     initialOk: initial.ok,
     cleanerChangedRules: cleanup.changedRules.map((rule) => rule.id),
@@ -208,6 +272,9 @@ function buildReport(input: {
     (result) => result.autofixAppliedRules.length > 0 || result.autofixText !== result.cleanerText,
   );
   const llmApplied = results.filter((result) => (result.llmApplied ?? 0) > 0);
+  const llmChecked = results.filter((result) => result.llmChecked);
+  const llmPassed = llmChecked.filter((result) => result.llmPassed);
+  const llmFailed = llmChecked.filter((result) => !result.llmPassed);
   const changedOverall = results.filter((result, index) => result.textAfter !== cases[index]?.text);
 
   const lines: string[] = [];
@@ -220,8 +287,13 @@ function buildReport(input: {
   lines.push(`- Запуск: ${startedAt.toISOString()} → ${finishedAt.toISOString()}`);
   lines.push(`- Итог: ${results.length - failed.length}/${results.length} PASS, ${failed.length} FAIL`);
   lines.push(
-    `- LLM-этап: ${llmEnabled ? `включён (${MODEL_CATALOG["deepseek-v4.1-flash"].id})` : "отключён"}`,
+    `- LLM-этап: ${llmEnabled ? `включён (${BASE_CASES.transcriptStep.models[0].id})` : "отключён"}`,
   );
+  if (llmEnabled) {
+    lines.push(
+      `- LLM-ассерты: ${llmPassed.length}/${llmChecked.length} PASS, ${llmFailed.length} FAIL`,
+    );
+  }
   lines.push(`- Cleaner изменил текст: ${cleanerChanged.length} кейсов`);
   lines.push(`- Autofix изменил текст: ${autofixChanged.length} кейсов`);
   lines.push(`- LLM применил правки: ${llmApplied.length} кейсов`);
@@ -251,14 +323,20 @@ function buildReport(input: {
     );
     if (result.autofixText !== result.cleanerText) lines.push(`  - После Autofix: ${result.autofixText}`);
     if (result.llmStatus !== undefined) {
+      const llmAssertLabel = result.llmChecked
+        ? `, ассерты=${result.llmPassed ? "PASS" : "FAIL"}`
+        : "";
       lines.push(
-        `- LLM: ${result.llmStatus}${result.llmErrorCode ? ` (${result.llmErrorCode})` : ""}, правок=${result.llmEdits ?? 0}, применено=${result.llmApplied ?? 0}`,
+        `- LLM: ${result.llmStatus}${result.llmErrorCode ? ` (${result.llmErrorCode})` : ""}, правок=${result.llmEdits ?? 0}, применено=${result.llmApplied ?? 0}${llmAssertLabel}`,
       );
     } else {
       lines.push("- LLM: пропущен");
     }
     lines.push(`- Итог: ${result.textAfter}`);
     lines.push(`- Изменился: ${result.textAfter !== item.text ? "да" : "нет"}`);
+    if (result.llmIssues.length > 0 && result.textAfter !== result.autofixText) {
+      lines.push(`- До LLM (после Autofix): ${result.autofixText}`);
+    }
     if (result.issues.length > 0) {
       lines.push(`- Нарушения ожиданий: ${result.issues.join("; ")}`);
     }
@@ -270,6 +348,9 @@ function buildReport(input: {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  if (!args.noLlm) {
+    loadProjectEnv();
+  }
   const benchmark = JSON.parse(await readFile(args.file, "utf8")) as BenchmarkFile;
   if (!Array.isArray(benchmark.cases) || benchmark.cases.length === 0) {
     throw new Error("В benchmark JSON нет массива cases");
@@ -291,10 +372,13 @@ async function main() {
   for (const item of benchmark.cases) {
     const result = await runCase(item, { noLlm: !llmEnabled, prompt });
     results.push(result);
+    const llmAssertPart = result.llmChecked
+      ? ` asserts=${result.llmPassed ? "PASS" : "FAIL"}`
+      : "";
     const llmPart =
       result.llmStatus === undefined
         ? "llm: —"
-        : `llm: ${result.llmStatus}${result.llmErrorCode ? ` (${result.llmErrorCode})` : ""} edits=${result.llmEdits} applied=${result.llmApplied}`;
+        : `llm: ${result.llmStatus}${result.llmErrorCode ? ` (${result.llmErrorCode})` : ""} edits=${result.llmEdits} applied=${result.llmApplied}${llmAssertPart}`;
     console.log(
       `${result.passed ? "PASS" : "FAIL"} ${result.id} [${result.kind}] — ${item.title}\n` +
         `  validate: ok=${result.initialOk} [${result.initialCriteria.join(", ") || "—"}]\n` +
@@ -308,8 +392,11 @@ async function main() {
   const finishedAt = new Date();
 
   const failed = results.filter((result) => !result.passed);
+  const llmChecked = results.filter((result) => result.llmChecked);
+  const llmPassed = llmChecked.filter((result) => result.llmPassed);
   console.log(
-    `\n[benchmark] итог: ${results.length - failed.length}/${results.length} PASS, ${failed.length} FAIL`,
+    `\n[benchmark] итог: ${results.length - failed.length}/${results.length} PASS, ${failed.length} FAIL` +
+      (llmEnabled ? ` (LLM-ассерты: ${llmPassed.length}/${llmChecked.length} PASS)` : ""),
   );
 
   const reportPath =

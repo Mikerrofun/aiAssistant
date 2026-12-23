@@ -1,8 +1,15 @@
+import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
+
 export type RunStatus = "PROCESSING" | "DONE" | "FAILED";
+
+export type AssistantRunSource = "voice" | "text";
+export type AssistantRunStage = "stt" | "validation" | "saving" | "done";
 
 export type AssistantRun = {
   id: string;
   assistantId: string;
+  source: AssistantRunSource | null;
+  stage: AssistantRunStage | null;
   promptVersion: string | null;
   status: RunStatus;
   textBefore: string | null;
@@ -10,9 +17,9 @@ export type AssistantRun = {
   llmDiff: { input: string; replace: string }[] | null;
   contentHash: string | null;
   error: string | null;
-  pipelineStats: Record<string, unknown> | null;
+  pipelineStats: PipelineStats | null;
+  costs: AssistantCostBreakdown;
   createdAt: Date;
-  updatedAt: Date;
 };
 
 export type DoneRunSummary = {

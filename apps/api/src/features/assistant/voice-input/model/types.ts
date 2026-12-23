@@ -1,3 +1,5 @@
+import type { LlmUsage } from "@/features/assistant/models/types";
+import type { ModelProviderId, SttRoutingProviderId } from "@/features/assistant/models/registry";
 import type { ValidationRunDeps } from "../validation-run/types";
 
 export { TranscriptPipelineError, type TranscriptPipelineErrorCode } from "@/shared/lib/errors";
@@ -9,10 +11,26 @@ export type { ValidationRunDeps } from "../validation-run/types";
 export type SttInput = {
   audio: Buffer;
   mimeType: string;
+  durationMs?: number;
+};
+
+export type SttUsage = LlmUsage & {
+  durationSeconds: number | null;
+};
+
+export type SttTranscriptionResult = {
+  text: string;
+  modelId: string;
+  providerId: ModelProviderId;
+  routingProvider: SttRoutingProviderId | null;
+  usage: SttUsage;
+  requests: number;
+  attemptedProviders: SttRoutingProviderId[];
+  errors: string[];
 };
 
 export type SttAdapter = {
-  transcribeAudio(input: SttInput): Promise<string>;
+  transcribeAudio(input: SttInput): Promise<SttTranscriptionResult>;
 };
 
 export type AcceptedRun = {

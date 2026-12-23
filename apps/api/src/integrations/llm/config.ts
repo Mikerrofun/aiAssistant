@@ -1,1 +1,1 @@
-export { getLlmConfig, type LlmConfig } from "@/shared/lib/env";
+export { getLlmConfig, getLlmConfigForModel, type LlmConfig } from "@/shared/lib/env";

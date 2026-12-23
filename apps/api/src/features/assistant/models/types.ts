@@ -1,5 +1,3 @@
-import type { ModelProviderId } from "./registry";
-
 export type LlmUsage = {
   costUsd: number | null;
   promptTokens: number | null;
@@ -11,14 +9,8 @@ export type LlmUsageTotals = LlmUsage & {
   requests: number;
 };
 
-export type AssistantStageCost = {
-  providerId: ModelProviderId;
-  modelId: string;
-  costUsd: number | null;
-  promptTokens: number | null;
-  completionTokens: number | null;
-  reasoningTokens: number | null;
-  requests: number;
-};
+export type AssistantStageKey = "speechToText" | "validationRun";
 
-export type AssistantCostBreakdown = Record<string, AssistantStageCost>;
+export type AssistantCostBreakdown = Partial<Record<AssistantStageKey, number | null>>;
+
+export type PipelineStats = Partial<Record<AssistantStageKey, string[]>>;

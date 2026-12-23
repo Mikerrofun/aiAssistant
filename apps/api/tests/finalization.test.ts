@@ -18,18 +18,19 @@ describe("runValidationRun", () => {
   it("applies valid LLM edits", async () => {
     const result = await runValidationRun(
       "привет мир",
-      depsWith(async () => ({ rawContent: '{"edits":[{"input":"мир","replace":"вселенная"}]}', model: "m" })),
+      depsWith(async () => ({
+        rawContent: '{"edits":[{"input":"мир","replace":"вселенная"}]}',
+        model: "deepseek-v4.1-flash-1017",
+        usage: { costUsd: 0.0003, promptTokens: 120, completionTokens: 60, reasoningTokens: 12 },
+      })),
     );
     expect(result.outcome).toBe("ok");
     expect(result.textBefore).toBe("привет мир");
     expect(result.textAfter).toBe("привет вселенная");
     expect(result.llmDiff).toEqual([{ input: "мир", replace: "вселенная" }]);
     expect(result.promptVersion).toBe("3");
-    expect(result.stats.llm?.status).toBe("ok");
-    expect(result.stats.llm?.applied).toBe(1);
-    expect(result.stats.llm?.editsReturned).toBe(1);
-    expect(result.stats.llm?.promptName).toBe("voice_validation");
-    expect(result.stats.llm?.promptVersion).toBe("3");
+    expect(result.pipelineStats).toEqual({});
+    expect(result.costs.validationRun).toBe(0.0003);
     expect(result.steps.llmRun?.edits).toEqual([{ input: "мир", replace: "вселенная" }]);
     expect(result.steps.diffApply?.outcome).toBe("applied");
   });
@@ -64,8 +65,7 @@ describe("runValidationRun", () => {
     expect(result.outcome).toBe("ok");
     expect(result.textAfter).toBe("привет мир");
     expect(result.llmDiff).toBeNull();
-    expect(result.stats.llm?.status).toBe("reverted");
-    expect(result.stats.llm?.errorCode).toBe("llm_unavailable");
+    expect(result.pipelineStats.validationRun).toContain("llm_unavailable");
   });
 
   it("falls back when LLM response is invalid", async () => {
@@ -76,8 +76,7 @@ describe("runValidationRun", () => {
     expect(result.outcome).toBe("ok");
     expect(result.textAfter).toBe("привет мир");
     expect(result.llmDiff).toBeNull();
-    expect(result.stats.llm?.status).toBe("reverted");
-    expect(result.stats.llm?.errorCode).toBe("llm_invalid_response");
+    expect(result.pipelineStats.validationRun).toContain("llm_invalid_response");
   });
 
   it("rejects edits that exceed the transcript safety guard", async () => {
@@ -88,9 +87,8 @@ describe("runValidationRun", () => {
     expect(result.outcome).toBe("ok");
     expect(result.textAfter).toBe("привет мир");
     expect(result.llmDiff).toBeNull();
-    expect(result.stats.llm?.status).toBe("reverted");
-    expect(result.stats.llm?.errorCode).toBe("llm_guard_rejected");
-    expect(result.stats.llm?.errors[0]).toContain("текста");
+    expect(result.pipelineStats.validationRun).toContain("llm_guard_rejected");
+    expect(result.pipelineStats.validationRun?.join(" ")).toContain("текста");
   });
 
   it("throws prompt_not_configured when prompt is missing", async () => {
@@ -120,7 +118,7 @@ describe("runValidationRun", () => {
     expect(result.textAfter).toBe("");
     expect(result.promptVersion).toBeNull();
     expect(result.llmDiff).toBeNull();
-    expect(result.stats.llm).toBeUndefined();
+    expect(result.pipelineStats).toEqual({});
     expect(called).toBe(false);
   });
 
@@ -141,10 +139,7 @@ describe("runValidationRun", () => {
 
     expect(calls).toBe(2);
     expect(result.textAfter).toBe("мир мир");
-    expect(result.stats.llm?.status).toBe("partial");
-    expect(result.stats.llm?.errorCode).toBe("llm_partial_edits");
-    expect(result.stats.llm?.applied).toBe(1);
-    expect(result.stats.llm?.editsReturned).toBe(1);
-    expect(result.stats.llm?.errors.join(" ")).toContain("ambiguous");
+    expect(result.pipelineStats.validationRun).toContain("llm_partial_edits");
+    expect(result.pipelineStats.validationRun?.join(" ")).toContain("ambiguous");
   });
 });

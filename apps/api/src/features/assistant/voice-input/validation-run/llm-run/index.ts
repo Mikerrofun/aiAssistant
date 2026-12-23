@@ -1,4 +1,5 @@
 import type { LlmUsageTotals } from "@/features/assistant/models/types";
+import { ConfigError } from "@/shared/lib/errors";
 import {
   getLlmRunConfig,
   MIN_APPLIED_EDIT_RATIO,
@@ -39,11 +40,19 @@ function addUsage(current: LlmUsageTotals, next: LlmUsageTotals): LlmUsageTotals
   };
 }
 
+function mergeAttemptedModels(current: string[], next?: string[]): string[] {
+  const merged = [...current];
+  for (const model of next ?? []) {
+    if (!merged.includes(model)) merged.push(model);
+  }
+  return merged;
+}
+
 function skippedEditErrors(edits: LlmEdit[], skipped: SkippedEdit[]): string[] {
   return skipped.map(({ index, reason }) => `edits[${index}]: правка не применена (${reason})`);
 }
 
-function makeResult(input: {
+type MakeResultInput = {
   acceptedEdits: LlmEdit[];
   attempts: number;
   repairUsed: boolean;
@@ -52,7 +61,12 @@ function makeResult(input: {
   model: string | null;
   usage: LlmUsageTotals;
   reasoningChars: number;
-}): LlmRunResult {
+  attemptedModels: string[];
+  fallbackUsed: boolean;
+  usageByModel: Record<string, LlmUsageTotals>;
+};
+
+function makeResult(input: MakeResultInput): LlmRunResult {
   const hasAcceptedEdits = input.acceptedEdits.length > 0;
 
   return {
@@ -65,6 +79,9 @@ function makeResult(input: {
     model: input.model,
     usage: input.usage,
     reasoningChars: input.reasoningChars,
+    attemptedModels: input.attemptedModels,
+    fallbackUsed: input.fallbackUsed,
+    usageByModel: input.usageByModel,
   };
 }
 
@@ -84,6 +101,9 @@ export async function runLlmRun(input: RunLlmRunInput): Promise<LlmRunResult> {
   let hadPartialApplication = false;
   let lastFailureCode = "llm_invalid_response";
   let usage = emptyUsage();
+  let usageByModel: Record<string, LlmUsageTotals> = {};
+  let attemptedModels: string[] = [];
+  let fallbackUsed = false;
   let reasoningChars = 0;
 
   for (let attempt = 1; attempt <= config.maxRepairAttempts; attempt++) {
@@ -92,15 +112,30 @@ export async function runLlmRun(input: RunLlmRunInput): Promise<LlmRunResult> {
       const response = await input.callModel({ messages });
       rawContent = response.rawContent;
       lastModel = response.model ?? lastModel;
-      usage = addUsage(usage, {
+      attemptedModels = mergeAttemptedModels(attemptedModels, response.attemptedModels);
+      if (response.model) {
+        attemptedModels = mergeAttemptedModels(attemptedModels, [response.model]);
+      }
+      if (response.fallbackUsed || attemptedModels.length > 1) {
+        fallbackUsed = true;
+      }
+
+      const responseUsage: LlmUsageTotals = {
         costUsd: response.usage?.costUsd ?? null,
         promptTokens: response.usage?.promptTokens ?? null,
         completionTokens: response.usage?.completionTokens ?? null,
         reasoningTokens: response.usage?.reasoningTokens ?? null,
         requests: 1,
-      });
+      };
+      usage = addUsage(usage, responseUsage);
+      const usageModelKey = response.model ?? lastModel ?? "unknown";
+      usageByModel = {
+        ...usageByModel,
+        [usageModelKey]: addUsage(usageByModel[usageModelKey] ?? emptyUsage(), responseUsage),
+      };
       reasoningChars += response.reasoning?.length ?? 0;
-    } catch {
+    } catch (error) {
+      if (error instanceof ConfigError) throw error;
       return makeResult({
         acceptedEdits,
         attempts: attempt,
@@ -110,6 +145,9 @@ export async function runLlmRun(input: RunLlmRunInput): Promise<LlmRunResult> {
         model: lastModel,
         usage,
         reasoningChars,
+        attemptedModels,
+        fallbackUsed,
+        usageByModel,
       });
     }
 
@@ -133,6 +171,9 @@ export async function runLlmRun(input: RunLlmRunInput): Promise<LlmRunResult> {
           model: lastModel,
           usage,
           reasoningChars,
+          attemptedModels,
+          fallbackUsed,
+          usageByModel,
         });
       }
       return makeResult({
@@ -144,6 +185,9 @@ export async function runLlmRun(input: RunLlmRunInput): Promise<LlmRunResult> {
         model: lastModel,
         usage,
         reasoningChars,
+        attemptedModels,
+        fallbackUsed,
+        usageByModel,
       });
     } else {
       const applied = applyReplaceEdits(currentText, checked.edits);
@@ -169,6 +213,9 @@ export async function runLlmRun(input: RunLlmRunInput): Promise<LlmRunResult> {
             model: lastModel,
             usage,
             reasoningChars,
+            attemptedModels,
+            fallbackUsed,
+            usageByModel,
           });
         }
 
@@ -204,6 +251,9 @@ export async function runLlmRun(input: RunLlmRunInput): Promise<LlmRunResult> {
     model: lastModel,
     usage,
     reasoningChars,
+    attemptedModels,
+    fallbackUsed,
+    usageByModel,
   });
 }
 

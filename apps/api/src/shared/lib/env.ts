@@ -1,8 +1,8 @@
 import {
   BASE_CASES,
-  MODEL_CATALOG,
   MODEL_PROVIDERS,
   resolveProviderBaseUrl,
+  type ModelDefinition,
   type ModelProviderId,
 } from "@/features/assistant/models/registry";
 import { ConfigError } from "./errors";
@@ -53,7 +53,6 @@ export function getServerConfig() {
 export type SttConfig = {
   baseUrl: string;
   apiKey: string;
-  model: string;
   language: string;
   timeoutMs: number;
 };
@@ -62,7 +61,6 @@ export function getSttConfig(): SttConfig {
   return {
     baseUrl: requireProviderBaseUrl("openrouter"),
     apiKey: requireEnv("OPENROUTER_API_KEY"),
-    model: MODEL_CATALOG["openai/whisper-large-v3"].id,
     language: process.env.STT_LANGUAGE?.trim() || "ru",
     timeoutMs: optionalNumber("STT_TIMEOUT_MS", 60_000),
   };
@@ -84,7 +82,7 @@ export type LlmConfig = {
   jsonMode: string | null;
 };
 
-export function getLlmConfig(): LlmConfig {
+export function getLlmConfigForModel(model: ModelDefinition): LlmConfig {
   const jsonMode = process.env.LLM_JSON_MODE?.trim();
   const requestedEffort = process.env.LLM_REASONING_EFFORT?.trim();
   const reasoningEfforts = ["minimal", "low", "medium", "high"] as const;
@@ -93,9 +91,9 @@ export function getLlmConfig(): LlmConfig {
     : "medium";
 
   return {
-    baseUrl: requireProviderBaseUrl("claudehub"),
-    apiKey: requireEnv("CLAUDEHUB_API_KEY"),
-    model: BASE_CASES.transcriptStep.models[0].id,
+    baseUrl: requireProviderBaseUrl(model.providerId),
+    apiKey: requireEnv(MODEL_PROVIDERS[model.providerId].apiKeyEnv),
+    model: model.id,
     temperature: optionalNumber("LLM_TEMPERATURE", 0),
     maxTokens: Math.max(1, Math.floor(optionalNumber("LLM_MAX_TOKENS", 4096))),
     ttftTimeoutMs: Math.max(1, Math.floor(optionalNumber("LLM_TTFT_TIMEOUT_MS", 120_000))),
@@ -107,4 +105,8 @@ export function getLlmConfig(): LlmConfig {
     reasoningEffort,
     jsonMode: jsonMode === "" || jsonMode === "none" ? null : jsonMode || "json_object",
   };
+}
+
+export function getLlmConfig(): LlmConfig {
+  return getLlmConfigForModel(BASE_CASES.transcriptStep.models[0]);
 }

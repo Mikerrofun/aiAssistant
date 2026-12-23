@@ -1,9 +1,31 @@
 import { describe, expect, it } from "vitest";
 import { runVoiceRun } from "@/features/assistant/voice-input/voice-run";
+import type {
+  SttTranscriptionResult,
+} from "@/features/assistant/voice-input/model/types";
+import type { VoiceTranscriptEvent } from "@/features/assistant/voice-input/voice-run/types";
+
+const sttResult: SttTranscriptionResult = {
+  text: "привет мир",
+  modelId: "openai/whisper-large-v3",
+  providerId: "openrouter",
+  routingProvider: "deepinfra",
+  usage: {
+    costUsd: 0.0001,
+    promptTokens: null,
+    completionTokens: null,
+    reasoningTokens: null,
+    durationSeconds: 1.5,
+  },
+  requests: 1,
+  attemptedProviders: ["deepinfra"],
+  errors: [],
+};
 
 describe("runVoiceRun", () => {
-  it("runs STT before validation and returns the complete typed stage result", async () => {
+  it("runs STT, notifies the observer, then validates and returns the complete typed stage result", async () => {
     const order: string[] = [];
+    const events: VoiceTranscriptEvent[] = [];
     const result = await runVoiceRun({
       source: "voice",
       audio: Buffer.from("audio"),
@@ -11,7 +33,13 @@ describe("runVoiceRun", () => {
       stt: {
         transcribeAudio: async () => {
           order.push("stt");
-          return "привет мир";
+          return sttResult;
+        },
+      },
+      observers: {
+        onTranscript: async (event) => {
+          order.push("observer");
+          events.push(event);
         },
       },
       deps: {
@@ -21,21 +49,97 @@ describe("runVoiceRun", () => {
         callModel: async ({ messages }) => {
           order.push("llm");
           expect(messages[0]?.content).toBe("mini validation prompt");
-          return { rawContent: '{"edits":[{"input":"мир","replace":"земля"}]}' };
+          return {
+            rawContent: '{"edits":[{"input":"мир","replace":"земля"}]}',
+            model: "deepseek-v4.1-flash-1017",
+          };
         },
       },
     });
 
-    expect(order).toEqual(["stt", "llm"]);
+    expect(order).toEqual(["stt", "observer", "llm"]);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.transcript).toBe("привет мир");
+    expect(events[0]?.speechToText).toMatchObject({
+      modelId: "openai/whisper-large-v3",
+      providerId: "openrouter",
+      routingProvider: "deepinfra",
+      usage: { costUsd: 0.0001, durationSeconds: 1.5 },
+      requests: 1,
+      attemptedProviders: ["deepinfra"],
+      errors: [],
+    });
     expect(result.outcome).toBe("ok");
     expect(result.source).toBe("voice");
     expect(result.rawText).toBe("привет мир");
     expect(result.textAfter).toBe("привет земля");
-    expect(result.steps.speechToText.status).toBe("completed");
+    expect(result.steps.speechToText).toEqual({
+      status: "completed",
+      transcript: "привет мир",
+      modelId: "openai/whisper-large-v3",
+      providerId: "openrouter",
+      routingProvider: "deepinfra",
+      usage: sttResult.usage,
+      requests: 1,
+      attemptedProviders: ["deepinfra"],
+      errors: [],
+    });
     expect(result.steps.validationRun.steps.cleaner.text).toBeDefined();
     expect(result.steps.validationRun.steps.autofix.validation.ok).toBe(true);
     expect(result.steps.validationRun.steps.llmRun?.edits).toHaveLength(1);
     expect(result.steps.validationRun.steps.diffApply?.applied).toBe(1);
+  });
+
+  it("calls the observer before failing on an empty transcript and never calls validation", async () => {
+    const events: VoiceTranscriptEvent[] = [];
+    let llmCalled = false;
+
+    await expect(
+      runVoiceRun({
+        source: "voice",
+        audio: Buffer.from("audio"),
+        mimeType: "audio/wav",
+        stt: {
+          transcribeAudio: async () => ({
+            ...sttResult,
+            text: "...",
+            usage: { ...sttResult.usage, costUsd: 0.0002 },
+          }),
+        },
+        observers: {
+          onTranscript: async (event) => {
+            events.push(event);
+          },
+        },
+        deps: {
+          prompts: { getByName: async () => ({ text: "prompt", fileVersion: "1" }) },
+          callModel: async () => {
+            llmCalled = true;
+            return { rawContent: '{"edits":[]}' };
+          },
+        },
+      }),
+    ).rejects.toMatchObject({ code: "empty_transcript", transcript: "..." });
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.transcript).toBe("...");
+    expect(events[0]?.speechToText.usage.costUsd).toBe(0.0002);
+    expect(llmCalled).toBe(false);
+  });
+
+  it("throws stt_failed when the STT adapter fails", async () => {
+    await expect(
+      runVoiceRun({
+        source: "voice",
+        audio: Buffer.from("audio"),
+        mimeType: "audio/wav",
+        stt: {
+          transcribeAudio: async () => {
+            throw new Error("stt down");
+          },
+        },
+      }),
+    ).rejects.toMatchObject({ code: "stt_failed" });
   });
 
   it("skips STT for text input", async () => {

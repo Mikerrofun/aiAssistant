@@ -9,7 +9,7 @@ export function finalizeTranscript(input: FinalizeTranscriptInput): Finalization
     llmDiff: input.llmDiff,
     promptVersion: input.promptVersion,
     costs: input.costs,
-    stats: input.stats,
+    pipelineStats: input.pipelineStats,
   };
 }
 
