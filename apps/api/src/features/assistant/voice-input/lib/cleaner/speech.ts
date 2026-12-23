@@ -1,4 +1,11 @@
-import { capitalizeFirstLetter, escapeRegExp, isAllCapsWord, transformOutsideProtected } from "./helpers";
+import {
+  applyMatchesReverse,
+  capitalizeFirstLetter,
+  escapeRegExp,
+  filterProtectedMatches,
+  isAllCapsWord,
+  transformOutsideProtected,
+} from "./helpers";
 import {
   FILLERS_ALWAYS,
   FILLERS_MULTIWORD_ANYWHERE,
@@ -12,7 +19,15 @@ function byLengthDesc(a: string, b: string): number {
   return b.length - a.length;
 }
 
-export function sFillersAlways(text: string): string {
+export function sFillersAlwaysReplacement(): string {
+  return "";
+}
+
+export function sFillersAlways(text: string, cachedMatches?: RegExpExecArray[]): string {
+  if (cachedMatches) {
+    const matches = filterProtectedMatches(text, cachedMatches);
+    return applyMatchesReverse(text, matches, sFillersAlwaysReplacement);
+  }
   const regex = buildAlwaysFillersRegex();
   return transformOutsideProtected(text, (segment) => segment.replace(regex, ""));
 }

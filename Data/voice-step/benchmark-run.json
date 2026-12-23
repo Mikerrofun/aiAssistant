@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "name": "voice-step validators benchmark",
+  "description": "20 примеров (1–3 предложения) для проверки валидаторов transcript step: validate/cleaner/autofix и LLM-валидации с диффами. Включает плохие тексты (покрывают V1–V22) и хорошие/пограничные тексты без нарушений.",
+  "cases": [
+    {
+      "id": "bad-01-html-entities",
+      "kind": "bad",
+      "title": "HTML-теги, entity и пустые строки",
+      "focus": ["V1", "V4"],
+      "text": "<p>Это черновик&nbsp;письма</p>.\n\n\nНужно отправить его завтра.",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V1", "V4"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-02-whitespace",
+      "kind": "bad",
+      "title": "Лишние пробелы по краям, внутри строки и перед запятой",
+      "focus": ["V2", "V3", "V5", "V10"],
+      "text": "  Сегодня мы обсудим   план работ , сроки и бюджет.  ",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V2", "V3", "V5", "V10"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-03-invisible-chars",
+      "kind": "bad",
+      "title": "Невидимые символы, NBSP и символ замены",
+      "focus": ["V6", "V7"],
+      "text": "Привет\u200B, это тест\u00A0невидимых символов\uFFFD.",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V6", "V7"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-04-mixed-script",
+      "kind": "bad",
+      "title": "Латинская буква внутри русского слова при защищённых API и e-mail",
+      "focus": ["V8"],
+      "text": "cлово API и почта user@example.com — всё готово.",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V8"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-05-hanging-preposition",
+      "kind": "bad",
+      "title": "Висячий предлог на переносе строки",
+      "focus": ["V9"],
+      "text": "Мы пойдём в\nмагазин после работы.",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V9"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-06-punct-slash-spacing",
+      "kind": "bad",
+      "title": "Пробел перед запятой и пробелы вокруг слэша",
+      "focus": ["V10"],
+      "text": "Нужно выбрать и / или , но пока не решили.",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V10"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-07-fillers-always",
+      "kind": "bad",
+      "title": "Слова-паразиты ALWAYS (эээ, вот)",
+      "focus": ["V11"],
+      "text": "Эээ, ну вот мы всё сделали, вот.",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V11"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-08-fillers-delimited",
+      "kind": "bad",
+      "title": "Позиционные и многословные слова-паразиты",
+      "focus": ["V12"],
+      "text": "Ну, пошли уже. Мы, типа, готовы, короче.",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V12"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-09-repeated-words",
+      "kind": "bad",
+      "title": "Повторы слов с пробелом и через дефис",
+      "focus": ["V13"],
+      "text": "Я я думаю, что да-да всё точно получится.",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V13"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-10-stutter-truncated",
+      "kind": "bad",
+      "title": "Заикание и обрезанные слова",
+      "focus": ["V14"],
+      "text": "По-по-посмотрим, что получится. Я всё ещё на связи, конец сл-",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V14"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-11-page-numbers-markers",
+      "kind": "bad",
+      "title": "Номера страниц, разделитель и лишние пустые строки",
+      "focus": ["V4", "V11", "V15"],
+      "text": "Страница 12\n---\nВот такой документ.\n\n\n\nСтр. 2\nконец.",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V4", "V11", "V15"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-12-false-starts",
+      "kind": "bad",
+      "title": "Ложные старты с тире, запятой и обрывком",
+      "focus": ["V19"],
+      "text": "я хотел — нет, думаю, мы успеем. в среду, нет, в четверг встреча. он был в чёр— в синей рубашке.",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V19"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-13-elongations",
+      "kind": "bad",
+      "title": "Растянутые гласные (дефис и повторы букв)",
+      "focus": ["V11", "V20"],
+      "text": "Да-а-а, нууу это точно получится. Такой вот план.",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V11", "V20"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-14-ellipsis",
+      "kind": "bad",
+      "title": "Подвисания-многоточия и лишние точки",
+      "focus": ["V22"],
+      "text": "Слово..., ещё. Начало —, конец......",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V22"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-15-no-letters",
+      "kind": "bad",
+      "title": "Текст без единой буквы",
+      "focus": ["V16"],
+      "text": "...",
+      "expect": {
+        "validateOk": false,
+        "initialCriteria": ["V16"],
+        "cleanerChanged": true
+      }
+    },
+    {
+      "id": "bad-16-english-warning",
+      "kind": "borderline",
+      "title": "Английский текст: предупреждение V17, но ошибок нет",
+      "focus": ["V17"],
+      "text": "Hello world, this is an English transcript.",
+      "expect": {
+        "validateOk": true,
+        "initialCriteria": ["V17"],
+        "cleanerChanged": false
+      }
+    },
+    {
+      "id": "good-17-clean-text",
+      "kind": "good",
+      "title": "Чистый русский текст с числом и временем",
+      "focus": [],
+      "text": "Сегодня в 15:00 встреча с командой. Обсудим бюджет и сроки, потом вышлем резюме.",
+      "expect": {
+        "validateOk": true,
+        "initialCriteria": [],
+        "cleanerChanged": false
+      }
+    },
+    {
+      "id": "good-18-protected-tokens",
+      "kind": "good",
+      "title": "Ссылки, e-mail и домен не должны трогаться",
+      "focus": [],
+      "text": "Ссылка https://example.com/a?b=1 и почта user@example.com — проверь site.ru/test.",
+      "expect": {
+        "validateOk": true,
+        "initialCriteria": [],
+        "cleanerChanged": false
+      }
+    },
+    {
+      "id": "good-19-repeated-exceptions",
+      "kind": "good",
+      "title": "Исключения повторов: очень-очень, чуть-чуть",
+      "focus": [],
+      "text": "Он очень-очень рад, это было чуть-чуть странно, но всё хорошо.",
+      "expect": {
+        "validateOk": true,
+        "initialCriteria": [],
+        "cleanerChanged": false
+      }
+    },
+    {
+      "id": "good-20-natural-speech",
+      "kind": "good",
+      "title": "Естественная речь без паразитов: «Ну и ладно», «То есть»",
+      "focus": [],
+      "text": "Ну и ладно, пусть будет так. То есть мы всё равно это обсудим завтра.",
+      "expect": {
+        "validateOk": true,
+        "initialCriteria": [],
+        "cleanerChanged": false
+      }
+    }
+  ]
+}

@@ -1,6 +1,8 @@
 import {
   LATIN_LETTER,
   CYRILLIC_LETTER,
+  applyMatchesReverse,
+  filterProtectedMatches,
   findProtectedRanges,
   overlapsProtected,
   replaceTokens,
@@ -136,27 +138,49 @@ export function dTruncated(text: string): string {
 
 const CANCEL_WORD = "(?:нет|не|точнее|вернее|то есть)";
 
-export function dFalseStartDash(text: string): string {
+export const DASH_FALSE_START_SOURCE = `(^|[.!?…]\\s+)(?:[а-яё]+(?:\\s+[а-яё]+){0,2})\\s*[—–]\\s*${CANCEL_WORD}[,\\s]+`;
+export const COMMA_FALSE_START_SOURCE = `(^|[.!?…]\\s+)(?:[а-яё]+(?:\\s+[а-яё]+){0,2}),\\s*${CANCEL_WORD},?\\s+`;
+export const FRAGMENT_FALSE_START_SOURCE = `(?:\\s+[а-яё]+){1,2}\\s*[—–]\\s*(?=[а-яё])`;
+
+export function dFalseStartDashReplacement(match: RegExpExecArray): string {
+  return match[1] ?? "";
+}
+
+export function dFalseStartDash(text: string, cachedMatches?: RegExpExecArray[]): string {
+  if (cachedMatches) {
+    const matches = filterProtectedMatches(text, cachedMatches);
+    return applyMatchesReverse(text, matches, dFalseStartDashReplacement);
+  }
   return transformOutsideProtected(text, (segment) =>
-    segment.replace(
-      new RegExp(`(^|[.!?…]\\s+)([а-яё]+(?:\\s+[а-яё]+){0,2})\\s*[—–]\\s*${CANCEL_WORD}[,\\s]+`, "g"),
-      "$1",
-    ),
+    segment.replace(new RegExp(DASH_FALSE_START_SOURCE, "g"), "$1"),
   );
 }
 
-export function dFalseStartComma(text: string): string {
+export function dFalseStartCommaReplacement(match: RegExpExecArray): string {
+  return match[1] ?? "";
+}
+
+export function dFalseStartComma(text: string, cachedMatches?: RegExpExecArray[]): string {
+  if (cachedMatches) {
+    const matches = filterProtectedMatches(text, cachedMatches);
+    return applyMatchesReverse(text, matches, dFalseStartCommaReplacement);
+  }
   return transformOutsideProtected(text, (segment) =>
-    segment.replace(
-      new RegExp(`(^|[.!?…]\\s+)([а-яё]+(?:\\s+[а-яё]+){0,2}),\\s*${CANCEL_WORD},?\\s+`, "g"),
-      "$1",
-    ),
+    segment.replace(new RegExp(COMMA_FALSE_START_SOURCE, "g"), "$1"),
   );
 }
 
-export function dFalseStartFragment(text: string): string {
+export function dFalseStartFragmentReplacement(): string {
+  return " ";
+}
+
+export function dFalseStartFragment(text: string, cachedMatches?: RegExpExecArray[]): string {
+  if (cachedMatches) {
+    const matches = filterProtectedMatches(text, cachedMatches);
+    return applyMatchesReverse(text, matches, dFalseStartFragmentReplacement);
+  }
   return transformOutsideProtected(text, (segment) =>
-    segment.replace(/(?:\s+[а-яё]+){1,2}\s*[—–]\s*(?=[а-яё])/gu, " "),
+    segment.replace(new RegExp(FRAGMENT_FALSE_START_SOURCE, "gu"), " "),
   );
 }
 
@@ -165,6 +189,7 @@ export function dStutter(text: string): string {
     segment.replace(
       /(?<![\p{L}\p{N}_])([А-Яа-яЁёA-Za-z]{1,5})((?:-\1)+)(?:-([А-Яа-яЁёA-Za-z]+))?(?![\p{L}\p{N}_])/giu,
       (match, fragment: string, _repeats: string, word?: string) => {
+        if (REPEATED_WORD_EXCEPTIONS.has(fragment.toLowerCase())) return match;
         if (word) {
           if (fragment.length === 1 && !word.toLowerCase().startsWith(fragment.toLowerCase())) {
             return match;
@@ -178,7 +203,16 @@ export function dStutter(text: string): string {
   );
 }
 
-export function dRepeatedWords(text: string): string {
+export function dRepeatedWordsReplacement(match: RegExpExecArray): string {
+  const word = match[1] ?? match[0];
+  return REPEATED_WORD_EXCEPTIONS.has(word.toLowerCase()) ? match[0] : word;
+}
+
+export function dRepeatedWords(text: string, cachedMatches?: RegExpExecArray[]): string {
+  if (cachedMatches) {
+    const matches = filterProtectedMatches(text, cachedMatches);
+    return applyMatchesReverse(text, matches, dRepeatedWordsReplacement);
+  }
   return transformOutsideProtected(text, (segment) =>
     segment
       .replace(/(?<![\p{L}\p{N}_])([А-Яа-яЁёA-Za-z]+)-\1(?![\p{L}\p{N}_])/giu, (match, word: string) =>
@@ -266,10 +300,13 @@ export function dRepeatedPunct(text: string): string {
     .replace(/\([ \t]*\)/g, "");
 }
 
-export function dEmptyMarkers(text: string): string {
-  return text.replace(/^[ \t]*([-*•—_=])\1{2,}[ \t]*$/gm, "");
+export function dEmptyMarkersReplacement(): string {
+  return "";
 }
 
-export const DASH_FALSE_START_SOURCE = `(?:^|[.!?…]\\s+)(?:[а-яё]+(?:\\s+[а-яё]+){0,2})\\s*[—–]\\s*${CANCEL_WORD}[,\\s]+`;
-export const COMMA_FALSE_START_SOURCE = `(?:^|[.!?…]\\s+)(?:[а-яё]+(?:\\s+[а-яё]+){0,2}),\\s*${CANCEL_WORD},?\\s+`;
-export const FRAGMENT_FALSE_START_SOURCE = `(?:\\s+[а-яё]+){1,2}\\s*[—–]\\s*(?=[а-яё])`;
+export function dEmptyMarkers(text: string, cachedMatches?: RegExpExecArray[]): string {
+  if (cachedMatches) {
+    return applyMatchesReverse(text, cachedMatches, dEmptyMarkersReplacement);
+  }
+  return text.replace(/^[ \t]*([-*•—_=])\1{2,}[ \t]*$/gm, "");
+}

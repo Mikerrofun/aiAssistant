@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { runAutofix } from "@/features/assistant/voice-input/lib/autofix";
 import { validate } from "@/features/assistant/voice-input/lib/autofix/validate";
+import { applyRulesById } from "@/features/assistant/voice-input/lib/cleaner";
+import { dRepeatedWords } from "@/features/assistant/voice-input/lib/cleaner/defects";
+import { sFillersAlways } from "@/features/assistant/voice-input/lib/cleaner/speech";
 
 function criteria(text: string, sourceLength?: number): string[] {
   return validate(text, { sourceLength }).violations.map((violation) => violation.criterion);
@@ -116,5 +119,39 @@ describe("autofix", () => {
     expect(result.passes).toBe(0);
     expect(result.validation.ok).toBe(false);
     expect(result.validation.violations.some((v) => v.criterion === "V16")).toBe(true);
+  });
+});
+
+describe("cached validation matches", () => {
+  it("reuses scan matches for filler and repeated-word rules", () => {
+    const fillerText = "вот, привет";
+    const fillerViolation = validate(fillerText).violations.find((v) => v.criterion === "V11");
+    expect(fillerViolation?.matches?.length).toBeGreaterThan(0);
+    expect(fillerViolation?.matchesByRule?.["s-fillers-always"]).toEqual(fillerViolation?.matches);
+    expect(sFillersAlways(fillerText, fillerViolation?.matches)).toBe(sFillersAlways(fillerText));
+
+    const repeatText = "слово слово и да-да";
+    const repeatViolation = validate(repeatText).violations.find((v) => v.criterion === "V13");
+    expect(repeatViolation?.matchesByRule?.["d-repeated-words"]).toHaveLength(2);
+    expect(
+      dRepeatedWords(repeatText, repeatViolation?.matchesByRule?.["d-repeated-words"]),
+    ).toBe("слово и да");
+  });
+
+  it("rebases cached matches after an earlier rule edits the text", () => {
+    const text = "вот, слово слово";
+    const report = validate(text);
+    const rules = new Map<string, RegExpExecArray[] | undefined>();
+    for (const violation of report.violations) {
+      for (const ruleId of Object.keys(violation.matchesByRule ?? {})) {
+        rules.set(ruleId, violation.matchesByRule?.[ruleId]);
+      }
+    }
+
+    const cached = applyRulesById(text, rules);
+    const uncached = applyRulesById(text, new Set(rules.keys()));
+    expect(cached.text).toBe("слово");
+    expect(cached.text).toBe(uncached.text);
+    expect(cached.appliedRules).toEqual(uncached.appliedRules);
   });
 });

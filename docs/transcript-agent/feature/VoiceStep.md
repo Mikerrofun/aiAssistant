@@ -91,6 +91,16 @@ VoiceRun не создаёт записей, не выбирает ассист�
 
 `runAutofix(cleaner.text, rawText.length)` повторяет цикл Validate → применение только разрешённых исправлений до лимита проходов. Возвращает `AutofixResult`: текст, число проходов, применённые правила и финальный validation report.
 
+Validate и apply не дублируют regex-прохождение по одному и тому же тексту:
+
+- `scan()` в `lib/autofix/validate.ts` вместе с `count` и `samples` сохраняет снимки всех совпадений — `matches` (и `matchesByRule` для критериев, которые соответствуют конкретным правилам cleaner: V11 → `s-fillers-always`, V13 → `d-repeated-words`, V15 → `d-empty-markers`, V19 → `d-false-start-*`). Эти снимки кладутся в `ValidationViolation`.
+- `runAutofix` собирает `Map<ruleId, cachedMatches | undefined>` из фиксируемых error-нарушений и передаёт его в `applyRulesById`.
+- Правила с cached-путём (`s-fillers-always`, `d-repeated-words`, `d-false-start-dash/comma/fragment`, `d-empty-markers`, `m-invisible`, `m-replacement-char`) применяют снимки матчей через `collectMatchEdits` → `applyTextEdits` / `applyMatchesReverse` без повторного regex-exec. Для правил, которые работают вне защищённых токенов, снимки дополнительно фильтруются `filterProtectedMatches` (URL, e-mail, домены, пути не изменяются).
+- Если правило изменило текст, `applyRulesById` пересчитывает индексы кеша оставшихся правил по смещениям правок (`rebaseMatches`). При пересечении матча с правкой или после изменения текста некешируемым правилом кеш этого правила сбрасывается, и оно выполняется обычным regex-путём. Дубликаты правил в `CLEANUP_RULES` (`m-whitespace`, `m-blank-lines`) за один вызов применяются один раз.
+- `matches`/`matchesByRule` живут только внутри вызова пайплайна: `buildStats()` вырезает их из `pipeline_stats.validation`, поэтому в БД сохраняются только `criterion/count/samples/fixable/severity`.
+
+Снимки не заменяют проверку: если cached-путь не дал правок, правило откатывается к обычному применению, а следующий проход Validate всё равно проверяет итоговый текст.
+
 Если остаётся нарушение `V16` (нет букв), ValidationRun сразу возвращает `outcome: "empty_text"`. LLM и DiffApply пропускаются; costs пустые.
 
 ### 5.3 LLM Run
@@ -162,4 +172,14 @@ apps/api/src/features/assistant/
     │   └── llm-run/                     # LLM diff generation/repair/guard
     ├── lib/{cleaner,autofix,finalize}/  # детерминированные шаги и stats
     └── model/                            # input validation и STT adapter wiring
+
+Data/voice-step/
+├── benchmark-run.json                   # 20 примеров (bad/borderline/good) для валидаторов
+└── run-benchmark.ts                     # прогон Cleaner → Autofix → LLM Run → DiffApply без БД
 ```
+
+## 9. Бенчмарк валидаторов без БД
+
+`Data/voice-step/benchmark-run.json` содержит 20 небольших примеров (1–3 предложения): плохие тексты с нарушениями V1–V22 и хорошие/пограничные тексты без нарушений (включая защищённые URL/e-mail и исключения повторов). Для каждого кейса в `expect` указаны `validateOk`, ожидаемые `initialCriteria` и факт изменения текста Cleaner-ом.
+
+Скрипт `Data/voice-step/run-benchmark.ts` (`pnpm benchmark:voice` из корня или `pnpm --filter @ai-assistant/api benchmark:voice`) прогоняет только валидаторы без записи в БД: `validate()` → `runCleanup()` → `runAutofix()` → `runLlmRun()` → `runDiffApply()`. Prompt `voice_validation` читается напрямую из markdown-файла `docs/Prompt/VoiceValidation.md`, а не из таблицы `prompts`. Для LLM используется `claudeHubLlm` (нужен `CLAUDEHUB_API_KEY`); флаги: `--no-llm` — пропустить LLM-этап, `--json` — вывести результаты в JSON, `--file <путь>` — указать другой набор кейсов.

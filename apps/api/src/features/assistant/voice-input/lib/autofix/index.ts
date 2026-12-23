@@ -14,16 +14,21 @@ export function runAutofix(text: string, sourceLength: number): AutofixResult {
   let report = validate(current, { sourceLength });
 
   while (passes < AUTOFIX_MAX_PASSES && !report.ok) {
-    const ruleIds = new Set<string>();
+    const rulesToApply = new Map<string, RegExpExecArray[] | undefined>();
     for (const violation of report.violations) {
       if (violation.severity !== "error" || !violation.fixable) continue;
-      for (const ruleId of CRITERION_RULES[violation.criterion] ?? []) {
-        ruleIds.add(ruleId);
+      const ruleIds = CRITERION_RULES[violation.criterion] ?? [];
+      for (const ruleId of ruleIds) {
+        if (rulesToApply.has(ruleId)) continue;
+        const ruleMatches =
+          violation.matchesByRule?.[ruleId] ??
+          (ruleIds.length === 1 ? violation.matches : undefined);
+        rulesToApply.set(ruleId, ruleMatches);
       }
     }
-    if (ruleIds.size === 0) break;
+    if (rulesToApply.size === 0) break;
 
-    const result = applyRulesById(current, ruleIds);
+    const result = applyRulesById(current, rulesToApply);
     passes++;
 
     for (const ruleId of result.appliedRules) {

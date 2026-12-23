@@ -28,13 +28,31 @@ export function mHtmlTags(text: string): string {
   return result;
 }
 
-export function mInvisible(text: string): string {
+import { applyMatchesReverse } from "./helpers";
+
+const INVISIBLE_SPACE_CHARS = new Set(["\u00A0", "\u202F", "\u2007"]);
+
+export function mInvisibleReplacement(match: RegExpExecArray): string {
+  return INVISIBLE_SPACE_CHARS.has(match[0]) ? " " : "";
+}
+
+export function mInvisible(text: string, cachedMatches?: RegExpExecArray[]): string {
+  if (cachedMatches) {
+    return applyMatchesReverse(text, cachedMatches, mInvisibleReplacement);
+  }
   return text
     .replace(/[\u200B-\u200D\u2060\uFEFF\u180E\u00AD]/g, "")
     .replace(/[\u00A0\u202F\u2007]/g, " ");
 }
 
-export function mReplacementChar(text: string): string {
+export function mReplacementCharReplacement(): string {
+  return "";
+}
+
+export function mReplacementChar(text: string, cachedMatches?: RegExpExecArray[]): string {
+  if (cachedMatches) {
+    return applyMatchesReverse(text, cachedMatches, mReplacementCharReplacement);
+  }
   return text.replace(/\uFFFD/g, "");
 }
 
