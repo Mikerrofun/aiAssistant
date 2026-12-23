@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { claudeHubLlm } from "../../apps/api/src/integrations/llm/openai-compatible-llm";
-import { MODEL_CATALOG } from "../../apps/api/src/features/assistant/models/registry";
+import { BASE_CASES } from "../../apps/api/src/features/assistant/models/registry";
 import { runAutofix } from "../../apps/api/src/features/assistant/voice-input/lib/autofix";
 import { hasViolation, validate } from "../../apps/api/src/features/assistant/voice-input/lib/autofix/validate";
 import { runCleanup } from "../../apps/api/src/features/assistant/voice-input/lib/cleaner";
@@ -220,7 +220,7 @@ function buildReport(input: {
   lines.push(`- Запуск: ${startedAt.toISOString()} → ${finishedAt.toISOString()}`);
   lines.push(`- Итог: ${results.length - failed.length}/${results.length} PASS, ${failed.length} FAIL`);
   lines.push(
-    `- LLM-этап: ${llmEnabled ? `включён (${MODEL_CATALOG["deepseek-v4.1-flash"].id})` : "отключён"}`,
+    `- LLM-этап: ${llmEnabled ? `включён (${BASE_CASES.transcriptStep.models[0].id})` : "отключён"}`,
   );
   lines.push(`- Cleaner изменил текст: ${cleanerChanged.length} кейсов`);
   lines.push(`- Autofix изменил текст: ${autofixChanged.length} кейсов`);

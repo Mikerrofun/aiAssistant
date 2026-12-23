@@ -1,5 +1,5 @@
 import type { AssistantCostBreakdown } from "@/features/assistant/models/types";
-import { MODEL_CATALOG } from "@/features/assistant/models/registry";
+import { BASE_CASES, findModelById } from "@/features/assistant/models/registry";
 import { promptsRepository } from "@/entities/prompt/api/prompts.repository";
 import { claudeHubLlm } from "@/integrations/llm/openai-compatible-llm";
 import { TranscriptPipelineError } from "@/shared/lib/errors";
@@ -75,15 +75,18 @@ export async function runValidationRun(
       ? "llm_emptied_text"
       : llmRun.errorCode
     : llmRun.errorCode;
+  const primaryModel = BASE_CASES.transcriptStep.models[0];
+  const respondedModel = findModelById(llmRun.model) ?? primaryModel;
   const costs: AssistantCostBreakdown = {
     validationRun: {
-      providerId: "claudehub",
-      modelId: llmRun.model ?? MODEL_CATALOG["deepseek-v4.1-flash"].id,
+      providerId: respondedModel.providerId,
+      modelId: llmRun.model ?? respondedModel.id,
       costUsd: llmRun.usage.costUsd,
       promptTokens: llmRun.usage.promptTokens,
       completionTokens: llmRun.usage.completionTokens,
       reasoningTokens: llmRun.usage.reasoningTokens,
       requests: llmRun.usage.requests,
+      ...(Object.keys(llmRun.usageByModel).length > 0 ? { usageByModel: llmRun.usageByModel } : {}),
     },
   };
 
@@ -112,6 +115,9 @@ export async function runValidationRun(
           promptVersion: prompt.fileVersion,
           reasoningChars: llmRun.reasoningChars,
           usage: llmRun.usage,
+          attemptedModels: llmRun.attemptedModels,
+          fallbackUsed: llmRun.fallbackUsed,
+          usageByModel: llmRun.usageByModel,
         },
         textAfter,
       }),

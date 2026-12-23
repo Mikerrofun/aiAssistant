@@ -12,6 +12,8 @@ export type LlmModelResponse = {
   model?: string | null;
   reasoning?: string | null;
   usage?: LlmUsage;
+  attemptedModels?: string[];
+  fallbackUsed?: boolean;
 };
 
 export type LlmCallModel = (input: { messages: ChatMessage[] }) => Promise<LlmModelResponse>;
@@ -78,4 +80,7 @@ export type LlmRunResult = {
   model: string | null;
   usage: LlmUsageTotals;
   reasoningChars: number;
+  attemptedModels: string[];
+  fallbackUsed: boolean;
+  usageByModel: Record<string, LlmUsageTotals>;
 };

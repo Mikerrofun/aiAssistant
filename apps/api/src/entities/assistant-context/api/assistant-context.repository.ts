@@ -10,12 +10,15 @@ export const assistantContextRepository = {
     executor: DbExecutor,
     input: { assistantId: string; runId: string; text: string },
   ): Promise<void> {
-    await executor.insert(assistantContext).values({
-      assistantId: input.assistantId,
-      runId: input.runId,
-      text: input.text,
-      status: "IN_CONTEXT",
-    });
+    await executor
+      .insert(assistantContext)
+      .values({
+        assistantId: input.assistantId,
+        runId: input.runId,
+        text: input.text,
+        status: "IN_CONTEXT",
+      })
+      .onConflictDoNothing();
   },
 
   async archiveOutsideWindow(executor: DbExecutor, assistantId: string, keepIds: string[]): Promise<void> {

@@ -19,10 +19,19 @@ const RETRYABLE_CODES = new Set([
   "ABORT_ERR",
 ]);
 
+// Postgres connection/unavailability SQLSTATEs: class 08 (connection exception)
+// and specific operator intervention / resource exhaustion codes.
+const RETRYABLE_DB_CODES = new Set(["57P01", "57P02", "57P03", "53300"]);
+
 function getErrorCode(error: unknown): string | null {
   if (typeof error !== "object" || error === null) return null;
   const code = (error as { code?: unknown }).code;
   return typeof code === "string" ? code : null;
+}
+
+function getCauseCode(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  return getErrorCode((error as { cause?: unknown }).cause);
 }
 
 export function isRetryableError(error: unknown): boolean {
@@ -52,6 +61,18 @@ export function isRetryableError(error: unknown): boolean {
   return false;
 }
 
+export function isRetryableDbError(error: unknown): boolean {
+  if (error instanceof ConfigError) return false;
+
+  for (const code of [getErrorCode(error), getCauseCode(error)]) {
+    if (!code) continue;
+    if (code.startsWith("08")) return true;
+    if (RETRYABLE_DB_CODES.has(code) || RETRYABLE_CODES.has(code)) return true;
+  }
+
+  return isRetryableError(error);
+}
+
 export async function withRetry<T>(operation: () => Promise<T>, options: RetryOptions = {}): Promise<T> {
   const attempts = Math.max(1, Math.floor(options.attempts ?? 3));
   const delayMs = Math.max(0, options.delayMs ?? 1000);
@@ -77,4 +98,12 @@ export async function withRetry<T>(operation: () => Promise<T>, options: RetryOp
   }
 
   throw lastError;
+}
+
+export async function withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
+  return withRetry(operation, {
+    attempts: 3,
+    delayMs: 1000,
+    shouldRetry: isRetryableDbError,
+  });
 }

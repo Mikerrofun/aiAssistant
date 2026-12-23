@@ -1,4 +1,4 @@
-import type { ModelProviderId } from "./registry";
+import type { ModelProviderId, SttRoutingProviderId } from "./registry";
 
 export type LlmUsage = {
   costUsd: number | null;
@@ -19,7 +19,7 @@ export type AssistantStageCost = {
   completionTokens: number | null;
   reasoningTokens: number | null;
   requests: number;
-  routingProvider?: string | null;
+  routingProvider?: SttRoutingProviderId | null;
   durationSeconds?: number | null;
   usageByModel?: Record<string, LlmUsageTotals>;
 };

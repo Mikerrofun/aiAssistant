@@ -1,4 +1,4 @@
-import type { AssistantCostBreakdown } from "@/features/assistant/models/types";
+import type { AssistantCostBreakdown, LlmUsageTotals } from "@/features/assistant/models/types";
 import type { AutofixResult } from "../../autofix/types";
 import type { ChangedRule, CleanupResult } from "../../cleaner/types";
 import type { LlmEdit, SkippedEdit } from "../../../validation-run/llm-run/types";
@@ -23,6 +23,9 @@ export type LlmPipelineStats = {
     reasoningTokens: number | null;
     requests: number;
   };
+  attemptedModels: string[];
+  fallbackUsed: boolean;
+  usageByModel: Record<string, LlmUsageTotals>;
 };
 
 export type PipelineStats = {
@@ -50,6 +53,9 @@ export type BuildStatsLlmInput = {
   promptVersion: string;
   reasoningChars: number;
   usage: LlmPipelineStats["usage"];
+  attemptedModels: string[];
+  fallbackUsed: boolean;
+  usageByModel: Record<string, LlmUsageTotals>;
 };
 
 export type BuildStatsInput = {

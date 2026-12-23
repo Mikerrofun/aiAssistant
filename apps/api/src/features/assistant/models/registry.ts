@@ -3,6 +3,7 @@ export const MODEL_PROVIDERS = {
     id: "openrouter",
     name: "OpenRouter",
     apiBaseUrlEnv: "OPENROUTER_BASE_URL",
+    apiKeyEnv: "OPENROUTER_API_KEY",
     defaultApiBaseUrl: "https://openrouter.ai/api/v1",
     purpose: "Только транскрибация аудио",
   },
@@ -10,6 +11,7 @@ export const MODEL_PROVIDERS = {
     id: "claudehub",
     name: "ClaudeHub",
     apiBaseUrlEnv: "CLAUDEHUB_BASE_URL",
+    apiKeyEnv: "CLAUDEHUB_API_KEY",
     purpose: "LLM-этапы Assistant",
   },
 } as const;
@@ -54,14 +56,6 @@ export const MODEL_CATALOG = {
     kind: "language-model",
     purpose: "Очистка транскрипта",
   },
-  // Compatibility alias for integrations that still import the previous catalog key.
-  "deepseek-v4.1-flash": {
-    id: "deepseek-v4.1-flash",
-    name: "DeepSeek v4.1 Flash",
-    providerId: "claudehub",
-    kind: "language-model",
-    purpose: "Совместимость старых клиентов",
-  },
   "Qwen-3.8-Max": {
     id: "Qwen-3.8-Max",
     name: "Qwen 3.8 Max",
@@ -78,6 +72,11 @@ export const MODEL_CATALOG = {
   },
 } as const satisfies Record<string, ModelDefinition>;
 
+export function findModelById(id: string | null | undefined): ModelDefinition | null {
+  if (!id) return null;
+  return Object.values(MODEL_CATALOG).find((model) => model.id === id) ?? null;
+}
+
 export type ModelCase = "transcriptStep";
 export type ProfileCaseChain = { models: readonly ModelDefinition[] };
 
@@ -91,9 +90,16 @@ export const BASE_CASES: Record<ModelCase, ProfileCaseChain> = {
   },
 };
 
+export const STT_ROUTING_PROVIDERS = {
+  deepinfra: { slug: "deepinfra", name: "DeepInfra" },
+  together: { slug: "together", name: "Together" },
+} as const;
+
+export type SttRoutingProviderId = keyof typeof STT_ROUTING_PROVIDERS;
+
 export type SttRoutingCandidate = {
   model: ModelDefinition;
-  provider: "deepinfra" | "together";
+  provider: SttRoutingProviderId;
   attempts: number;
 };
 

@@ -1,3 +1,4 @@
+import type { AssistantRunSource, AssistantRunStage } from "@/entities/assistant-run/model/types";
 import type { AssistantCostBreakdown } from "@/features/assistant/models/types";
 import { sql } from "drizzle-orm";
 import {
@@ -12,8 +13,6 @@ import {
 } from "drizzle-orm/pg-core";
 
 export const assistantRunStatusEnum = pgEnum("assistant_run_status", ["PROCESSING", "DONE", "FAILED"]);
-export const assistantRunSourceEnum = pgEnum("assistant_run_source", ["voice", "text"]);
-export const assistantRunStageEnum = pgEnum("assistant_run_stage", ["created", "stt", "validation", "done", "failed"]);
 export const assistantContextStatusEnum = pgEnum("assistant_context_status", ["IN_CONTEXT", "ARCHIVED"]);
 
 export type AssistantTool = { name: string; description: string };
@@ -35,8 +34,8 @@ export const assistantRuns = pgTable(
     assistantId: uuid("assistant_id")
       .notNull()
       .references(() => assistants.id, { onDelete: "restrict" }),
-    source: assistantRunSourceEnum("source").notNull(),
-    stage: assistantRunStageEnum("stage").notNull().default("created"),
+    source: text("source").$type<AssistantRunSource | null>(),
+    stage: text("stage").$type<AssistantRunStage | null>(),
     promptVersion: text("prompt_version"),
     status: assistantRunStatusEnum("status").notNull().default("PROCESSING"),
     textBefore: text("text_before"),
@@ -45,7 +44,7 @@ export const assistantRuns = pgTable(
     contentHash: text("content_hash"),
     error: text("error"),
     pipelineStats: jsonb("pipeline_stats").$type<Record<string, unknown> | null>(),
-    costs: jsonb("costs").$type<AssistantCostBreakdown | null>(),
+    costs: jsonb("costs").$type<AssistantCostBreakdown>().notNull().default(sql`'{}'::jsonb`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

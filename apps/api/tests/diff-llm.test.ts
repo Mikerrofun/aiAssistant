@@ -3,6 +3,7 @@ import { applyReplaceEdits } from "@/features/assistant/voice-input/validation-r
 import { checkResponse } from "@/features/assistant/voice-input/validation-run/llm-run/lib/check-response";
 import { runLlmRun } from "@/features/assistant/voice-input/validation-run/llm-run";
 import type { ChatMessage } from "@/features/assistant/voice-input/validation-run/llm-run/types";
+import { ConfigError } from "@/shared/lib/errors";
 
 describe("applyReplaceEdits", () => {
   it("applies a unique replacement", () => {
@@ -204,5 +205,122 @@ describe("runLlmRun", () => {
     expect(result.status).toBe("reverted");
     expect(result.errorCode).toBe("llm_unavailable");
     expect(result.edits).toBeNull();
+  });
+
+  it("does not switch models on invalid JSON and sends the response to repair", async () => {
+    let calls = 0;
+    const result = await runLlmRun({
+      text: "привет мир",
+      promptText: "system",
+      callModel: async () => {
+        calls++;
+        return calls === 1
+          ? { rawContent: "не json", model: "deepseek-v4.1-flash-1017" }
+          : {
+              rawContent: '{"edits":[{"input":"мир","replace":"вселенная"}]}',
+              model: "deepseek-v4.1-flash-1017",
+            };
+      },
+      config: { maxRepairAttempts: 3 },
+    });
+
+    expect(calls).toBe(2);
+    expect(result.status).toBe("ok");
+    expect(result.model).toBe("deepseek-v4.1-flash-1017");
+    expect(result.fallbackUsed).toBe(false);
+    expect(result.attemptedModels).toEqual(["deepseek-v4.1-flash-1017"]);
+  });
+
+  it("propagates ConfigError from callModel without converting it to llm_unavailable", async () => {
+    await expect(
+      runLlmRun({
+        text: "привет мир",
+        promptText: "system",
+        callModel: async () => {
+          throw new ConfigError("CLAUDEHUB_API_KEY не задан");
+        },
+      }),
+    ).rejects.toBeInstanceOf(ConfigError);
+  });
+
+  it("tracks usage per responding model and marks fallback when multiple models were tried", async () => {
+    let calls = 0;
+    const result = await runLlmRun({
+      text: "привет мир",
+      promptText: "system",
+      callModel: async () => {
+        calls++;
+        if (calls === 1) {
+          return {
+            rawContent: '{"edits":[{"input":"мир","replace":"вселенная"}]}',
+            model: "deepseek-v4.1-flash-1017",
+            attemptedModels: ["deepseek-v4.1-flash-1017", "Qwen-3.8-Max"],
+            fallbackUsed: true,
+            usage: { costUsd: 0.0002, promptTokens: 100, completionTokens: 50, reasoningTokens: 10 },
+          };
+        }
+        return {
+          rawContent: '{"edits":[]}',
+          model: "Qwen-3.8-Max",
+          usage: { costUsd: 0.0001, promptTokens: 40, completionTokens: 20, reasoningTokens: 0 },
+        };
+      },
+      config: { maxRepairAttempts: 1 },
+    });
+
+    expect(result.status).toBe("ok");
+    expect(result.model).toBe("deepseek-v4.1-flash-1017");
+    expect(result.fallbackUsed).toBe(true);
+    expect(result.attemptedModels).toEqual(["deepseek-v4.1-flash-1017", "Qwen-3.8-Max"]);
+    expect(result.usage).toMatchObject({
+      costUsd: 0.0002,
+      promptTokens: 100,
+      completionTokens: 50,
+      reasoningTokens: 10,
+      requests: 1,
+    });
+    expect(result.usageByModel["deepseek-v4.1-flash-1017"]).toMatchObject({
+      costUsd: 0.0002,
+      requests: 1,
+    });
+  });
+
+  it("accumulates per-model usage across repair attempts", async () => {
+    let calls = 0;
+    const result = await runLlmRun({
+      text: "привет мир",
+      promptText: "system",
+      callModel: async () => {
+        calls++;
+        if (calls === 1) {
+          return {
+            rawContent: "не json",
+            model: "deepseek-v4.1-flash-1017",
+            usage: { costUsd: 0.0002, promptTokens: 100, completionTokens: 50, reasoningTokens: 10 },
+          };
+        }
+        return {
+          rawContent: '{"edits":[{"input":"мир","replace":"вселенная"}]}',
+          model: "Qwen-3.8-Max",
+          attemptedModels: ["deepseek-v4.1-flash-1017", "Qwen-3.8-Max"],
+          fallbackUsed: true,
+          usage: { costUsd: 0.0001, promptTokens: 40, completionTokens: 20, reasoningTokens: 0 },
+        };
+      },
+      config: { maxRepairAttempts: 3 },
+    });
+
+    expect(result.status).toBe("ok");
+    expect(result.model).toBe("Qwen-3.8-Max");
+    expect(result.fallbackUsed).toBe(true);
+    expect(result.usage.requests).toBe(2);
+    expect(result.usageByModel["deepseek-v4.1-flash-1017"]).toMatchObject({
+      costUsd: 0.0002,
+      requests: 1,
+    });
+    expect(result.usageByModel["Qwen-3.8-Max"]).toMatchObject({
+      costUsd: 0.0001,
+      requests: 1,
+    });
   });
 });

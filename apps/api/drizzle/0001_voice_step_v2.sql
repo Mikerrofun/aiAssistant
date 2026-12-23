@@ -1,10 +1,20 @@
-CREATE TYPE "public"."assistant_run_source" AS ENUM('voice', 'text');--> statement-breakpoint
-CREATE TYPE "public"."assistant_run_stage" AS ENUM('created', 'stt', 'validation', 'done', 'failed');--> statement-breakpoint
-ALTER TABLE "assistant_runs" ADD COLUMN "source" "assistant_run_source";--> statement-breakpoint
-UPDATE "assistant_runs" SET "source" = 'voice' WHERE "source" IS NULL;--> statement-breakpoint
-ALTER TABLE "assistant_runs" ALTER COLUMN "source" SET NOT NULL;--> statement-breakpoint
-ALTER TABLE "assistant_runs" ADD COLUMN "stage" "assistant_run_stage" DEFAULT 'created' NOT NULL;--> statement-breakpoint
-ALTER TABLE "assistant_runs" ADD COLUMN "costs" jsonb;--> statement-breakpoint
-UPDATE "assistant_runs" AS r SET "costs" = c."costs" FROM "assistant_costs" AS c WHERE c."run_id" = r."id";--> statement-breakpoint
-ALTER TABLE "assistant_runs" DROP COLUMN "updated_at";--> statement-breakpoint
-DROP TABLE "assistant_costs";
+ALTER TABLE "assistant_runs" ADD COLUMN "source" text;--> statement-breakpoint
+ALTER TABLE "assistant_runs" ADD COLUMN "stage" text;--> statement-breakpoint
+ALTER TABLE "assistant_runs" ADD COLUMN "costs" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
+UPDATE "assistant_runs"
+SET "source" = "pipeline_stats"->>'inputSource'
+WHERE "pipeline_stats"->>'inputSource' IN ('voice', 'text');--> statement-breakpoint
+UPDATE "assistant_runs"
+SET "stage" = 'done'
+WHERE "status" = 'DONE';--> statement-breakpoint
+DO $$
+BEGIN
+  IF to_regclass('public.assistant_costs') IS NOT NULL THEN
+    UPDATE "assistant_runs" AS r
+    SET "costs" = COALESCE(c."costs", '{}'::jsonb)
+    FROM "assistant_costs" AS c
+    WHERE c."run_id" = r."id";
+    DROP TABLE "assistant_costs";
+  END IF;
+END $$;--> statement-breakpoint
+ALTER TABLE "assistant_runs" DROP COLUMN "updated_at";

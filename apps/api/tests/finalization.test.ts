@@ -18,7 +18,11 @@ describe("runValidationRun", () => {
   it("applies valid LLM edits", async () => {
     const result = await runValidationRun(
       "привет мир",
-      depsWith(async () => ({ rawContent: '{"edits":[{"input":"мир","replace":"вселенная"}]}', model: "m" })),
+      depsWith(async () => ({
+        rawContent: '{"edits":[{"input":"мир","replace":"вселенная"}]}',
+        model: "deepseek-v4.1-flash-1017",
+        usage: { costUsd: 0.0003, promptTokens: 120, completionTokens: 60, reasoningTokens: 12 },
+      })),
     );
     expect(result.outcome).toBe("ok");
     expect(result.textBefore).toBe("привет мир");
@@ -30,8 +34,27 @@ describe("runValidationRun", () => {
     expect(result.stats.llm?.editsReturned).toBe(1);
     expect(result.stats.llm?.promptName).toBe("voice_validation");
     expect(result.stats.llm?.promptVersion).toBe("3");
+    expect(result.stats.llm?.attemptedModels).toEqual(["deepseek-v4.1-flash-1017"]);
+    expect(result.stats.llm?.fallbackUsed).toBe(false);
+    expect(result.stats.llm?.usageByModel["deepseek-v4.1-flash-1017"]).toMatchObject({
+      costUsd: 0.0003,
+      requests: 1,
+    });
     expect(result.steps.llmRun?.edits).toEqual([{ input: "мир", replace: "вселенная" }]);
     expect(result.steps.diffApply?.outcome).toBe("applied");
+    expect(result.costs.validationRun).toMatchObject({
+      providerId: "claudehub",
+      modelId: "deepseek-v4.1-flash-1017",
+      costUsd: 0.0003,
+      promptTokens: 120,
+      completionTokens: 60,
+      reasoningTokens: 12,
+      requests: 1,
+    });
+    expect(result.costs.validationRun.usageByModel?.["deepseek-v4.1-flash-1017"]).toMatchObject({
+      costUsd: 0.0003,
+      requests: 1,
+    });
   });
 
   it("loads the validation prompt as the LLM system message", async () => {

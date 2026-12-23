@@ -1,8 +1,15 @@
+import type { AssistantCostBreakdown } from "@/features/assistant/models/types";
+
 export type RunStatus = "PROCESSING" | "DONE" | "FAILED";
+
+export type AssistantRunSource = "voice" | "text";
+export type AssistantRunStage = "stt" | "validation" | "saving" | "done";
 
 export type AssistantRun = {
   id: string;
   assistantId: string;
+  source: AssistantRunSource | null;
+  stage: AssistantRunStage | null;
   promptVersion: string | null;
   status: RunStatus;
   textBefore: string | null;
@@ -11,10 +18,8 @@ export type AssistantRun = {
   contentHash: string | null;
   error: string | null;
   pipelineStats: Record<string, unknown> | null;
+  costs: AssistantCostBreakdown;
   createdAt: Date;
-  source: "voice" | "text";
-  stage: "created" | "stt" | "validation" | "done" | "failed";
-  costs: Record<string, unknown> | null;
 };
 
 export type DoneRunSummary = {

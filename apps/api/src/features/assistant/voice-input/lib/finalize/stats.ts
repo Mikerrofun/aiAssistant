@@ -42,6 +42,9 @@ export function buildStats(input: BuildStatsInput): PipelineStats {
       })),
       reasoningChars: input.llm.reasoningChars,
       usage: input.llm.usage,
+      attemptedModels: input.llm.attemptedModels,
+      fallbackUsed: input.llm.fallbackUsed,
+      usageByModel: input.llm.usageByModel,
     };
   }
 
