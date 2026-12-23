@@ -1,19 +1,28 @@
 export const MODEL_PROVIDERS = {
-  groq: {
-    id: "groq",
-    name: "Groq",
-    apiBaseUrl: "https://api.groq.com/openai/v1",
+  openrouter: {
+    id: "openrouter",
+    name: "OpenRouter",
+    apiBaseUrlEnv: "OPENROUTER_BASE_URL",
+    defaultApiBaseUrl: "https://openrouter.ai/api/v1",
     purpose: "Только транскрибация аудио",
   },
   claudehub: {
     id: "claudehub",
     name: "ClaudeHub",
-    apiBaseUrl: "https://api.claudehub.fun/v1",
+    apiBaseUrlEnv: "CLAUDEHUB_BASE_URL",
     purpose: "LLM-этапы Assistant",
   },
 } as const;
 
 export type ModelProviderId = keyof typeof MODEL_PROVIDERS;
+
+export function resolveProviderBaseUrl(providerId: ModelProviderId): string | null {
+  const provider = MODEL_PROVIDERS[providerId];
+  const envValue = process.env[provider.apiBaseUrlEnv]?.trim();
+  const fallback = "defaultApiBaseUrl" in provider ? provider.defaultApiBaseUrl : "";
+  const baseUrl = envValue || fallback;
+  return baseUrl ? baseUrl.replace(/\/+$/, "") : null;
+}
 
 export type ModelDefinition = {
   id: string;
@@ -24,10 +33,10 @@ export type ModelDefinition = {
 };
 
 export const MODEL_CATALOG = {
-  "whisper-large-v3": {
-    id: "whisper-large-v3",
+  "openai/whisper-large-v3": {
+    id: "openai/whisper-large-v3",
     name: "Whisper large v3",
-    providerId: "groq",
+    providerId: "openrouter",
     kind: "speech-to-text",
     purpose: "Распознавание аудио",
   },
@@ -51,10 +60,11 @@ export const BASE_CASES: Record<ModelCase, ProfileCaseChain> = {
 
 export function getPublicModelSettings() {
   return {
-    providers: Object.values(MODEL_PROVIDERS).map(({ id, name, apiBaseUrl, purpose }) => ({
+    providers: Object.values(MODEL_PROVIDERS).map(({ id, name, apiBaseUrlEnv, purpose }) => ({
       id,
       name,
-      apiBaseUrl,
+      apiBaseUrl: resolveProviderBaseUrl(id) ?? "",
+      apiBaseUrlEnv,
       purpose,
     })),
     models: Object.values(MODEL_CATALOG),
@@ -62,6 +72,6 @@ export function getPublicModelSettings() {
       name,
       models: profile.models.map((model) => model.id),
     })),
-    transcriptionModel: MODEL_CATALOG["whisper-large-v3"].id,
+    transcriptionModel: MODEL_CATALOG["openai/whisper-large-v3"].id,
   };
 }

@@ -69,7 +69,7 @@
 - `source: "voice"`, audio buffer, MIME type, optional STT adapter;
 - `source: "text"`, готовый text.
 
-Для audio вызывается `transcribeVoiceInput()` → `whisperStt` (Groq Whisper). Аудио не сохраняется. Ошибка STT превращается в `VoiceRunError("stt_failed")`; транскрипт без букв — `VoiceRunError("empty_transcript", rawText)`. Для text этап STT возвращается как `skipped`.
+Для audio вызывается `transcribeVoiceInput()` → `whisperStt` (OpenRouter, модель `openai/whisper-large-v3`). Аудио не сохраняется. Ошибка STT превращается в `VoiceRunError("stt_failed")`; транскрипт без букв — `VoiceRunError("empty_transcript", rawText)`. Для text этап STT возвращается как `skipped`.
 
 Далее VoiceRun вызывает `runValidationRun(rawText, deps)` и возвращает:
 
@@ -182,4 +182,4 @@ Data/voice-step/
 
 `Data/voice-step/benchmark-run.json` содержит 20 небольших примеров (1–3 предложения): плохие тексты с нарушениями V1–V22 и хорошие/пограничные тексты без нарушений (включая защищённые URL/e-mail и исключения повторов). Для каждого кейса в `expect` указаны `validateOk`, ожидаемые `initialCriteria` и факт изменения текста Cleaner-ом.
 
-Скрипт `Data/voice-step/run-benchmark.ts` (`pnpm benchmark:voice` из корня или `pnpm --filter @ai-assistant/api benchmark:voice`) прогоняет только валидаторы без записи в БД: `validate()` → `runCleanup()` → `runAutofix()` → `runLlmRun()` → `runDiffApply()`. Prompt `voice_validation` читается напрямую из markdown-файла `docs/Prompt/VoiceValidation.md`, а не из таблицы `prompts`. Для LLM используется `claudeHubLlm` (нужен `CLAUDEHUB_API_KEY`); флаги: `--no-llm` — пропустить LLM-этап, `--json` — вывести результаты в JSON, `--file <путь>` — указать другой набор кейсов.
+Скрипт `Data/voice-step/run-benchmark.ts` (`pnpm benchmark:voice` из корня или `pnpm --filter @ai-assistant/api benchmark:voice`) прогоняет только валидаторы без записи в БД: `validate()` → `runCleanup()` → `runAutofix()` → `runLlmRun()` → `runDiffApply()`. Prompt `voice_validation` читается напрямую из markdown-файла `docs/Prompt/VoiceValidation.md`, а не из таблицы `prompts`. Для STT используется OpenRouter (`OPENROUTER_API_KEY`, модель `openai/whisper-large-v3`), базовый URL провайдеров берётся из env (`CLAUDEHUB_BASE_URL`, опционально `OPENROUTER_BASE_URL`). Для LLM используется `claudeHubLlm` (нужен `CLAUDEHUB_API_KEY`); флаги: `--no-llm` — пропустить LLM-этап, `--json` — вывести результаты в JSON, `--file <путь>` — указать другой набор кейсов, `--out <путь>` — сохранить сводку в указанный файл. После каждого прогона Markdown-сводка (итог, изменения по шагам и кейсам) сохраняется в `Data/voice-step/reports/voice-step-<дата-время>.md`.

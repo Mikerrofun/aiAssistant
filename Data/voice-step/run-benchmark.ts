@@ -1,8 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { claudeHubLlm } from "../../apps/api/src/integrations/llm/openai-compatible-llm";
+import { MODEL_CATALOG } from "../../apps/api/src/features/assistant/models/registry";
 import { runAutofix } from "../../apps/api/src/features/assistant/voice-input/lib/autofix";
 import { hasViolation, validate } from "../../apps/api/src/features/assistant/voice-input/lib/autofix/validate";
 import { runCleanup } from "../../apps/api/src/features/assistant/voice-input/lib/cleaner";
@@ -59,6 +60,7 @@ function parseArgs(argv: string[]) {
   let file = path.join(here, "benchmark-run.json");
   let noLlm = false;
   let printJson = false;
+  let out: string | null = null;
 
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
@@ -70,10 +72,14 @@ function parseArgs(argv: string[]) {
       const value = argv[++index];
       if (!value) throw new Error("--file требует путь к JSON");
       file = path.resolve(value);
+    } else if (arg === "--out") {
+      const value = argv[++index];
+      if (!value) throw new Error("--out требует путь к файлу отчёта");
+      out = path.resolve(value);
     }
   }
 
-  return { file, noLlm, printJson };
+  return { file, noLlm, printJson, out };
 }
 
 async function loadValidationPrompt(): Promise<string | null> {
@@ -179,6 +185,89 @@ async function runCase(
   };
 }
 
+function formatTimestamp(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_` +
+    `${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`
+  );
+}
+
+function buildReport(input: {
+  benchmark: BenchmarkFile;
+  cases: BenchmarkCase[];
+  results: CaseResult[];
+  llmEnabled: boolean;
+  startedAt: Date;
+  finishedAt: Date;
+}): string {
+  const { benchmark, cases, results, llmEnabled, startedAt, finishedAt } = input;
+  const failed = results.filter((result) => !result.passed);
+  const cleanerChanged = results.filter((result) => result.cleanerChangedRules.length > 0);
+  const autofixChanged = results.filter(
+    (result) => result.autofixAppliedRules.length > 0 || result.autofixText !== result.cleanerText,
+  );
+  const llmApplied = results.filter((result) => (result.llmApplied ?? 0) > 0);
+  const changedOverall = results.filter((result, index) => result.textAfter !== cases[index]?.text);
+
+  const lines: string[] = [];
+  lines.push(`# Voice step benchmark — ${benchmark.name}`);
+  lines.push("");
+  if (benchmark.description) {
+    lines.push(benchmark.description);
+    lines.push("");
+  }
+  lines.push(`- Запуск: ${startedAt.toISOString()} → ${finishedAt.toISOString()}`);
+  lines.push(`- Итог: ${results.length - failed.length}/${results.length} PASS, ${failed.length} FAIL`);
+  lines.push(
+    `- LLM-этап: ${llmEnabled ? `включён (${MODEL_CATALOG["deepseek-v4.1-flash"].id})` : "отключён"}`,
+  );
+  lines.push(`- Cleaner изменил текст: ${cleanerChanged.length} кейсов`);
+  lines.push(`- Autofix изменил текст: ${autofixChanged.length} кейсов`);
+  lines.push(`- LLM применил правки: ${llmApplied.length} кейсов`);
+  lines.push(`- Итоговый текст отличается от входа: ${changedOverall.length} кейсов`);
+  if (failed.length > 0) {
+    lines.push(`- Провалены: ${failed.map((result) => result.id).join(", ")}`);
+  }
+  lines.push("");
+  lines.push("## Кейсы");
+  lines.push("");
+
+  results.forEach((result, index) => {
+    const item = cases[index];
+    lines.push(`### ${result.passed ? "PASS" : "FAIL"} · ${result.id} [${result.kind}] — ${item.title}`);
+    lines.push("");
+    if (item.focus?.length) lines.push(`- Фокус: ${item.focus.join(", ")}`);
+    lines.push(`- Вход: ${item.text}`);
+    lines.push(
+      `- Валидация входа: ok=${result.initialOk}, критерии: [${result.initialCriteria.join(", ") || "—"}]`,
+    );
+    lines.push(
+      `- Cleaner: ${result.cleanerChangedRules.length > 0 ? `изменил [${result.cleanerChangedRules.join(", ")}]` : "без изменений"}`,
+    );
+    if (result.cleanerText !== item.text) lines.push(`  - После Cleaner: ${result.cleanerText}`);
+    lines.push(
+      `- Autofix: passes=${result.autofixPasses}, ok=${result.autofixOk}, применено [${result.autofixAppliedRules.join(", ") || "—"}], осталось [${result.autofixCriteria.join(", ") || "—"}]`,
+    );
+    if (result.autofixText !== result.cleanerText) lines.push(`  - После Autofix: ${result.autofixText}`);
+    if (result.llmStatus !== undefined) {
+      lines.push(
+        `- LLM: ${result.llmStatus}${result.llmErrorCode ? ` (${result.llmErrorCode})` : ""}, правок=${result.llmEdits ?? 0}, применено=${result.llmApplied ?? 0}`,
+      );
+    } else {
+      lines.push("- LLM: пропущен");
+    }
+    lines.push(`- Итог: ${result.textAfter}`);
+    lines.push(`- Изменился: ${result.textAfter !== item.text ? "да" : "нет"}`);
+    if (result.issues.length > 0) {
+      lines.push(`- Нарушения ожиданий: ${result.issues.join("; ")}`);
+    }
+    lines.push("");
+  });
+
+  return `${lines.join("\n")}\n`;
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const benchmark = JSON.parse(await readFile(args.file, "utf8")) as BenchmarkFile;
@@ -190,15 +279,17 @@ async function main() {
   if (!args.noLlm && !prompt) {
     console.warn("[benchmark] prompt не найден в docs/Prompt/VoiceValidation.md — LLM-этап пропущен");
   }
+  const llmEnabled = !args.noLlm && Boolean(prompt);
 
   console.log(
     `[benchmark] ${benchmark.name}: ${benchmark.cases.length} кейсов` +
-      (args.noLlm || !prompt ? " (LLM-этап отключён)" : ""),
+      (llmEnabled ? "" : " (LLM-этап отключён)"),
   );
 
+  const startedAt = new Date();
   const results: CaseResult[] = [];
   for (const item of benchmark.cases) {
-    const result = await runCase(item, { noLlm: args.noLlm, prompt });
+    const result = await runCase(item, { noLlm: !llmEnabled, prompt });
     results.push(result);
     const llmPart =
       result.llmStatus === undefined
@@ -214,11 +305,27 @@ async function main() {
         (result.issues.length ? `\n  ! ${result.issues.join("; ")}` : ""),
     );
   }
+  const finishedAt = new Date();
 
   const failed = results.filter((result) => !result.passed);
   console.log(
     `\n[benchmark] итог: ${results.length - failed.length}/${results.length} PASS, ${failed.length} FAIL`,
   );
+
+  const reportPath =
+    args.out ?? path.join(here, "reports", `voice-step-${formatTimestamp(startedAt)}.md`);
+  const report = buildReport({
+    benchmark,
+    cases: benchmark.cases,
+    results,
+    llmEnabled,
+    startedAt,
+    finishedAt,
+  });
+  await mkdir(path.dirname(reportPath), { recursive: true });
+  await writeFile(reportPath, report, "utf8");
+  console.log(`[benchmark] сводка сохранена: ${reportPath}`);
+
   if (args.printJson) {
     console.log(JSON.stringify({ name: benchmark.name, results }, null, 2));
   }
