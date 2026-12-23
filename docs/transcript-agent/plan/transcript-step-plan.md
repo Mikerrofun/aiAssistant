@@ -1,6 +1,7 @@
 # Transcript agent — step plan 1: голос/текст → финальный транскрипт → Supabase
 
-Статус: **черновик на согласование**, реализация не начата.
+Статус: **реализовано, исходная спецификация**. Этот документ фиксирует первоначальный план до переноса в монорепо и смены конфигурации провайдеров; пути `server/` и примеры старых env-переменных ниже являются историческими и не описывают текущую структуру.
+Актуальный источник истины по реализации, контрактам и настройкам — [`../feature/VoiceStep.md`](../feature/VoiceStep.md).
 Раздел: `docs/transcript-agent/` — только transcript agent (приём голоса/текста и финализация транскрипта), не весь ассистент.
 Опирается на `docs/MainPlan.md`, `docs/frontend/MAIN_FRONTEND_VISION.md` и исходное описание пайплайна Cleanup → Autofix → Validate → LLM.
 
@@ -390,26 +391,30 @@ V16, V17, V18 не чинятся. V16 отсекается в оркестра�
 
 **Промпт.** Строка `prompts.name = "transcript_cleanup"`; её `file_version` сохраняется в `assistant_runs.prompt_version`. Текст сидируется (§5) и может правиться в БД без деплоя.
 
-**Параметры модели** — из env, конкретный провайдер/модель пользователь задаст сам:
+**Провайдеры и параметры модели** разделены по назначению:
 
-- `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` — OpenAI-совместимый API;
-- `LLM_TEMPERATURE = 0`, `LLM_TIMEOUT_MS = 30000`, `LLM_MAX_REPAIR_ATTEMPTS = 3`, `LLM_MAX_EDITS = 200`, `LLM_MAX_EDIT_LENGTH = 2000`.
+- Groq обслуживает только STT: `GROQ_API_KEY`, фиксированные endpoint `https://api.groq.com/openai/v1` и модель `whisper-large-v3`.
+- LLM-этап `transcriptStep` обслуживает ClaudeHub: `CLAUDEHUB_API_KEY`, endpoint `https://api.claudehub.fun/v1`, фиксированная модель `deepseek-v4.1-flash` из общего реестра моделей.
+- `LLM_TEMPERATURE = 0`, `LLM_MAX_TOKENS = 4096`, TTFT = 120 000 мс, idle timeout = 60 000 мс, `LLM_REASONING_EFFORT = medium`, `LLM_MAX_REPAIR_ATTEMPTS = 3`, `LLM_MAX_EDITS = 200`, `LLM_MAX_EDIT_LENGTH = 2000`.
 
-**Вызов** (`integrations/llm/openai-compatible-llm.ts`):
+**Вызов ClaudeHub** (`integrations/llm/openai-compatible-llm.ts`):
 
 ```text
-POST {LLM_BASE_URL}/chat/completions
-Authorization: Bearer {LLM_API_KEY}
+POST https://api.claudehub.fun/v1/chat/completions
+Authorization: Bearer {CLAUDEHUB_API_KEY}
 {
-  "model": LLM_MODEL,
+  "model": "deepseek-v4.1-flash",
   "temperature": 0,
-  "response_format": { "type": "json_object" },   // если провайдер поддерживает; флаг LLM_JSON_MODE
+  "max_tokens": 4096,
+  "stream": true,
+  "reasoning_effort": "medium",
+  "response_format": { "type": "json_object" },
   "messages": [ { "role": "system", "content": promptText }, { "role": "user", "content": text }, ... ]
 }
-→ choices[0].message.content (строка)
+→ SSE delta.content + delta.reasoning/reasoning_content + usage
 ```
 
-Один HTTP-вызов обёрнут в `withRetry` (§4): сеть/таймаут/429/5xx повторяются до 3 раз. Адаптер возвращает `{ rawContent, model, usage? }`. Если провайдер не поддерживает `response_format`, парсер всё равно извлекает JSON из текста (снимает обёртку ```` ```json … ``` ```` и берёт первый объект `{…}`).
+Единый LLM-транспорт обёрнут в `withRetry`: повторяются сетевые сбои, timeout, 429 и 5xx до 3 раз. TTFT и idle timeout независимы; usage/cost суммируется по всем ответам repair-цикла. Если API не вернул `usage.cost`, оценка — `(promptTokens + completionTokens) / 1_000_000 * 0.40` USD.
 
 **Схема ответа** (`llm/schema.ts`, Zod):
 
@@ -509,7 +514,7 @@ return { status: "reverted", edits: null, attempts: LLM_MAX_REPAIR_ATTEMPTS, rep
   "llm": {
     "status": "ok",
     "errorCode": null,
-    "model": "<LLM_MODEL>",
+    "model": "deepseek-v4.1-flash",
     "attempts": 2,
     "repairUsed": true,
     "errors": [],
@@ -735,17 +740,20 @@ SUPABASE_URL=https://<project-ref>.supabase.co
 SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
 
-# STT: Whisper-совместимый API (например Groq или свой провайдер)
-STT_BASE_URL=https://api.groq.com/openai/v1
-STT_API_KEY=
-STT_MODEL=whisper-large-v3
+# Groq используется только для транскрибации.
+GROQ_API_KEY=
 STT_LANGUAGE=ru
+STT_TIMEOUT_MS=60000
 
-# LLM: OpenAI-совместимый API (маленькая модель для правок)
-LLM_BASE_URL=
-LLM_API_KEY=
-LLM_MODEL=
+# ClaudeHub используется для LLM; transcriptStep закреплён за deepseek-v4.1-flash.
+CLAUDEHUB_API_KEY=
+LLM_TEMPERATURE=0
+LLM_MAX_TOKENS=4096
+LLM_TTFT_TIMEOUT_MS=120000
+LLM_IDLE_TIMEOUT_MS=60000
+LLM_REASONING_EFFORT=medium
 LLM_JSON_MODE=json_object
+LLM_COST_PER_MILLION_TOKENS_USD=0.40
 ```
 
 `.env.example` в корне (фронтенд):

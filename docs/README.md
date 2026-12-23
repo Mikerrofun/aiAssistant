@@ -6,7 +6,8 @@
 |---|---|---|
 | [`MainPlan.md`](MainPlan.md) | Главный технический план всего приложения: продукт, архитектура, модули, этапы | При изменении общей архитектуры или этапов всего приложения |
 | [`frontend/MAIN_FRONTEND_VISION.md`](frontend/MAIN_FRONTEND_VISION.md) | **Main Frontend Vision** — общий взгляд на весь фронтенд: маршруты, сторы, фичи, потоки | Один файл на весь фронт, не дробится по фичам и агентам |
-| [`transcript-agent/`](transcript-agent/README.md) | **Только transcript agent**: приём голоса/текста → финальный транскрипт → БД | Внутри — собственные подпапки (см. ниже) |
+| [`transcript-agent/`](transcript-agent/README.md) | **Только transcript agent**: AssistantRun → VoiceRun → ValidationRun → БД | Внутри — собственные подпапки (см. ниже) |
+| [`Prompt/VoiceValidation.md`](Prompt/VoiceValidation.md) | Мини-промпт для LLM diff ValidationRun, вручную загружаемый в таблицу `prompts` | Обновлять вместе с контрактом JSON diff |
 
 ## Transcript agent
 
@@ -16,6 +17,7 @@ docs/transcript-agent/
 ├── plan/                  # планы реализации по шагам
 │   └── transcript-step-plan.md   # step plan 1: голос/текст → финальный транскрипт → Supabase
 ├── feature/               # описание фичи: сценарии, входы/выходы, ограничения
+│   └── VoiceStep.md              # AssistantRun → VoiceRun → ValidationRun
 └── refactoring/           # заметки и планы рефакторинга
 ```
 
