@@ -5,6 +5,8 @@ build
 next-env.d.ts
 *.tsbuildinfo
 
+Data/voice-step/reports/
+
 .env
 .env*.local
 

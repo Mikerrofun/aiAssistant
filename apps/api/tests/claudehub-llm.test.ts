@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MODEL_CATALOG, MODEL_PROVIDERS } from "@/features/assistant/models/registry";
+import { MODEL_CATALOG, MODEL_PROVIDERS, resolveProviderBaseUrl } from "@/features/assistant/models/registry";
 import { chatCompletion } from "@/integrations/llm/openai-compatible-llm";
 import type { LlmConfig } from "@/integrations/llm/config";
 
 const config: LlmConfig = {
-  baseUrl: MODEL_PROVIDERS.claudehub.apiBaseUrl,
+  baseUrl: "https://claudehub.test/v1",
   apiKey: "test-claudehub-key",
   model: MODEL_CATALOG["deepseek-v4.1-flash"].id,
   temperature: 0,
@@ -41,7 +41,7 @@ describe("ClaudeHub SSE transport", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe("https://api.claudehub.fun/v1/chat/completions");
+    expect(fetchMock.mock.calls[0][0]).toBe("https://claudehub.test/v1/chat/completions");
     const request = fetchMock.mock.calls[0][1];
     expect(request?.headers).toMatchObject({ Authorization: "Bearer test-claudehub-key" });
     expect(JSON.parse(request?.body as string)).toMatchObject({
@@ -65,9 +65,13 @@ describe("ClaudeHub SSE transport", () => {
     });
   });
 
-  it("keeps Groq dedicated to Whisper transcription", () => {
-    expect(MODEL_PROVIDERS.groq.apiBaseUrl).toBe("https://api.groq.com/openai/v1");
-    expect(MODEL_CATALOG["whisper-large-v3"].providerId).toBe("groq");
+  it("keeps OpenRouter dedicated to Whisper transcription and reads provider URLs from env", () => {
+    expect(MODEL_PROVIDERS.openrouter.defaultApiBaseUrl).toBe("https://openrouter.ai/api/v1");
+    expect(MODEL_CATALOG["openai/whisper-large-v3"].providerId).toBe("openrouter");
     expect(MODEL_CATALOG["deepseek-v4.1-flash"].providerId).toBe("claudehub");
+
+    vi.stubEnv("CLAUDEHUB_BASE_URL", "https://claudehub.test/v1/");
+    expect(resolveProviderBaseUrl("claudehub")).toBe("https://claudehub.test/v1");
+    vi.unstubAllEnvs();
   });
 });

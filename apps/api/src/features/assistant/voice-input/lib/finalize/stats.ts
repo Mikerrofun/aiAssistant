@@ -7,6 +7,12 @@ export function buildStats(input: BuildStatsInput): PipelineStats {
   const inputChars = input.rawText.length;
   const outputChars = input.textAfter.length;
   const removedRatio = inputChars > 0 ? 1 - outputChars / inputChars : 0;
+  const validation = {
+    ok: input.autofix.validation.ok,
+    violations: input.autofix.validation.violations.map(
+      ({ matches: _matches, matchesByRule: _matchesByRule, ...violation }) => violation,
+    ),
+  };
 
   const stats: PipelineStats = {
     version: PIPELINE_STATS_VERSION,
@@ -15,7 +21,7 @@ export function buildStats(input: BuildStatsInput): PipelineStats {
     removedRatio,
     cleanup: { changedRules: input.cleanup.changedRules },
     autofix: { passes: input.autofix.passes, appliedRules: input.autofix.appliedRules },
-    validation: input.autofix.validation,
+    validation,
   };
 
   if (input.llm) {

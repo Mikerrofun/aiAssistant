@@ -105,6 +105,92 @@ export function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+export type TextEdit = { start: number; end: number; replacement: string };
+
+export function snapshotMatch(match: RegExpExecArray, index = match.index): RegExpExecArray {
+  const copy = Array.from(match) as unknown as RegExpExecArray;
+  copy.index = index;
+  copy.input = match.input;
+  copy.groups = match.groups;
+  return copy;
+}
+
+export function filterProtectedMatches(
+  text: string,
+  matches: readonly RegExpExecArray[],
+): RegExpExecArray[] {
+  const ranges = findProtectedRanges(text);
+  if (ranges.length === 0) return [...matches];
+  return matches.filter((match) => !overlapsProtected(match.index, match.index + match[0].length, ranges));
+}
+
+export function collectMatchEdits(
+  text: string,
+  matches: readonly RegExpExecArray[],
+  replacer: (match: RegExpExecArray) => string,
+): TextEdit[] {
+  const ordered = [...matches].sort((a, b) => b.index - a.index);
+  const editsDescending: TextEdit[] = [];
+  let cursor = text.length;
+
+  for (const match of ordered) {
+    if (match[0].length === 0) continue;
+    const start = match.index;
+    const end = start + match[0].length;
+    if (start < 0 || end > cursor) continue;
+    const replacement = replacer(match);
+    if (replacement !== match[0]) {
+      editsDescending.push({ start, end, replacement });
+    }
+    cursor = start;
+  }
+
+  return editsDescending.reverse();
+}
+
+export function applyTextEdits(text: string, edits: readonly TextEdit[]): string {
+  let result = text;
+  for (let index = edits.length - 1; index >= 0; index--) {
+    const edit = edits[index];
+    result = result.slice(0, edit.start) + edit.replacement + result.slice(edit.end);
+  }
+  return result;
+}
+
+export function applyMatchesReverse(
+  text: string,
+  matches: readonly RegExpExecArray[],
+  replacer: (match: RegExpExecArray) => string,
+): string {
+  return applyTextEdits(text, collectMatchEdits(text, matches, replacer));
+}
+
+export function rebaseMatches(
+  matches: readonly RegExpExecArray[],
+  edits: readonly TextEdit[],
+): RegExpExecArray[] | null {
+  if (edits.length === 0) return [...matches];
+  const rebased: RegExpExecArray[] = [];
+
+  for (const match of matches) {
+    const start = match.index;
+    const end = start + match[0].length;
+    if (edits.some((edit) => edit.start < end && edit.end > start)) return null;
+
+    let delta = 0;
+    for (const edit of edits) {
+      if (edit.end <= start) {
+        delta += edit.replacement.length - (edit.end - edit.start);
+      } else {
+        break;
+      }
+    }
+    rebased.push(snapshotMatch(match, start + delta));
+  }
+
+  return rebased;
+}
+
 export const CYRILLIC_LETTER = /[А-Яа-яЁё]/;
 export const LATIN_LETTER = /[A-Za-z]/;
 

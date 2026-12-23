@@ -4,6 +4,8 @@ export type ValidationViolation = {
   samples: string[];
   fixable: boolean;
   severity: "error" | "warning";
+  matches?: RegExpExecArray[];
+  matchesByRule?: Record<string, RegExpExecArray[]>;
 };
 
 export type ValidationReport = {

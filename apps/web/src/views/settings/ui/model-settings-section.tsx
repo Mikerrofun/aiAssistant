@@ -15,7 +15,7 @@ function ModelSettingsContent({ settings }: { settings: AssistantModelSettings }
     <Card className="flex flex-col gap-4 p-4">
       {settings.providers.map((provider, index) => {
         const providerModels = settings.models.filter((model) => model.providerId === provider.id);
-        const Icon = provider.id === "groq" ? Mic : Sparkles;
+        const Icon = provider.id === "openrouter" ? Mic : Sparkles;
 
         return (
           <section

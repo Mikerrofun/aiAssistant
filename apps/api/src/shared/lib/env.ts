@@ -1,5 +1,19 @@
-import { BASE_CASES, MODEL_PROVIDERS, MODEL_CATALOG } from "@/features/assistant/models/registry";
+import {
+  BASE_CASES,
+  MODEL_CATALOG,
+  MODEL_PROVIDERS,
+  resolveProviderBaseUrl,
+  type ModelProviderId,
+} from "@/features/assistant/models/registry";
 import { ConfigError } from "./errors";
+
+function requireProviderBaseUrl(providerId: ModelProviderId): string {
+  const baseUrl = resolveProviderBaseUrl(providerId);
+  if (!baseUrl) {
+    throw new ConfigError(`Не задана переменная окружения ${MODEL_PROVIDERS[providerId].apiBaseUrlEnv}`);
+  }
+  return baseUrl;
+}
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -46,9 +60,9 @@ export type SttConfig = {
 
 export function getSttConfig(): SttConfig {
   return {
-    baseUrl: MODEL_PROVIDERS.groq.apiBaseUrl,
-    apiKey: requireEnv("GROQ_API_KEY"),
-    model: MODEL_CATALOG["whisper-large-v3"].id,
+    baseUrl: requireProviderBaseUrl("openrouter"),
+    apiKey: requireEnv("OPENROUTER_API_KEY"),
+    model: MODEL_CATALOG["openai/whisper-large-v3"].id,
     language: process.env.STT_LANGUAGE?.trim() || "ru",
     timeoutMs: optionalNumber("STT_TIMEOUT_MS", 60_000),
   };
@@ -79,7 +93,7 @@ export function getLlmConfig(): LlmConfig {
     : "medium";
 
   return {
-    baseUrl: MODEL_PROVIDERS.claudehub.apiBaseUrl,
+    baseUrl: requireProviderBaseUrl("claudehub"),
     apiKey: requireEnv("CLAUDEHUB_API_KEY"),
     model: BASE_CASES.transcriptStep.models[0].id,
     temperature: optionalNumber("LLM_TEMPERATURE", 0),

@@ -8,15 +8,15 @@ import {
 import { PAGE_NUMBER_LINE_REGEX } from "../cleaner/file-artifacts";
 import {
   countLetters,
-  escapeRegExp,
   findProtectedRanges,
   isAllCapsWord,
   overlapsProtected,
   previewSample,
+  snapshotMatch,
   tokenizeWords,
 } from "../cleaner/helpers";
 import {
-  FILLERS_ALWAYS,
+  buildAlwaysFillersRegex,
   buildMultiwordAlternation,
   buildPositionalAlternation,
 } from "../cleaner/speech-fillers";
@@ -26,25 +26,31 @@ import type { ValidationReport, ValidationViolation } from "./types";
 
 export type { ValidationReport, ValidationViolation } from "./types";
 
-type ScanResult = { count: number; samples: string[] };
+type ScanResult = { count: number; samples: string[]; matches: RegExpExecArray[] };
 
-function scan(text: string, regex: RegExp, sample?: (match: RegExpExecArray) => string): ScanResult {
+function scan(
+  text: string,
+  regex: RegExp,
+  sample?: (match: RegExpExecArray) => string,
+  accept?: (match: RegExpExecArray) => boolean,
+): ScanResult {
   const globalRegex = regex.global ? regex : new RegExp(regex.source, `${regex.flags}g`);
   globalRegex.lastIndex = 0;
-  let count = 0;
   const samples: string[] = [];
+  const matches: RegExpExecArray[] = [];
   let match: RegExpExecArray | null;
   while ((match = globalRegex.exec(text)) !== null) {
     if (match[0].length === 0) {
       globalRegex.lastIndex++;
       continue;
     }
-    count++;
+    if (accept && !accept(match)) continue;
+    matches.push(snapshotMatch(match));
     if (samples.length < 3) {
       samples.push(previewSample(sample ? sample(match) : match[0]));
     }
   }
-  return { count, samples };
+  return { count: matches.length, samples, matches };
 }
 
 function lineAt(text: string, index: number): string {
@@ -55,29 +61,21 @@ function lineAt(text: string, index: number): string {
 }
 
 function emptyResult(): ScanResult {
-  return { count: 0, samples: [] };
+  return { count: 0, samples: [], matches: [] };
 }
 
 function mergeResults(...results: ScanResult[]): ScanResult {
   const samples: string[] = [];
+  const matches: RegExpExecArray[] = [];
   let count = 0;
   for (const result of results) {
     count += result.count;
+    matches.push(...result.matches);
     for (const sample of result.samples) {
       if (samples.length < 3) samples.push(sample);
     }
   }
-  return { count, samples };
-}
-
-function alwaysFillersRegex(): RegExp {
-  const alternatives = [...FILLERS_ALWAYS]
-    .sort((a, b) => b.length - a.length)
-    .map(escapeRegExp);
-  return new RegExp(
-    `(?<![\\p{L}\\p{N}_])(?:${alternatives.join("|")})(?![\\p{L}\\p{N}_])`,
-    "giu",
-  );
+  return { count, samples, matches };
 }
 
 export function validate(text: string, options: { sourceLength?: number } = {}): ValidationReport {
@@ -89,6 +87,7 @@ export function validate(text: string, options: { sourceLength?: number } = {}):
     result: ScanResult,
     fixable: boolean,
     severity: "error" | "warning",
+    matchesByRule?: Record<string, RegExpExecArray[]>,
   ) => {
     if (result.count === 0) return;
     violations.push({
@@ -97,6 +96,8 @@ export function validate(text: string, options: { sourceLength?: number } = {}):
       samples: result.samples,
       fixable,
       severity,
+      matches: result.matches,
+      ...(matchesByRule ? { matchesByRule } : {}),
     });
   };
 
@@ -146,6 +147,7 @@ export function validate(text: string, options: { sourceLength?: number } = {}):
         return /[А-Яа-яЁё]/.test(token.value) && /[A-Za-z]/.test(token.value);
       }).length,
       samples: mixedScriptSamples,
+      matches: [],
     },
     true,
     "error",
@@ -163,7 +165,7 @@ export function validate(text: string, options: { sourceLength?: number } = {}):
       count++;
       if (samples.length < 3) samples.push(previewSample(lines[index]));
     }
-    push("V9", { count, samples }, true, "error");
+    push("V9", { count, samples, matches: [] }, true, "error");
   }
 
   {
@@ -179,10 +181,24 @@ export function validate(text: string, options: { sourceLength?: number } = {}):
       slashCount++;
       if (slashSamples.length < 3) slashSamples.push(previewSample(slashMatch[0]));
     }
-    push("V10", mergeResults(punct, { count: slashCount, samples: slashSamples }), true, "error");
+    push(
+      "V10",
+      mergeResults(punct, { count: slashCount, samples: slashSamples, matches: [] }),
+      true,
+      "error",
+    );
   }
 
-  push("V11", scan(text, alwaysFillersRegex()), true, "error");
+  {
+    const fillers = scan(
+      text,
+      buildAlwaysFillersRegex(),
+      undefined,
+      (match) =>
+        !overlapsProtected(match.index, match.index + match[0].length, protectedRanges),
+    );
+    push("V11", fillers, true, "error", { "s-fillers-always": fillers.matches });
+  }
 
   {
     const positional = buildPositionalAlternation();
@@ -198,20 +214,29 @@ export function validate(text: string, options: { sourceLength?: number } = {}):
   }
 
   {
-    let hyphenCount = 0;
-    const samples: string[] = [];
-    const hyphenRegex = /(?<![\p{L}\p{N}_])([A-Za-zА-Яа-яЁё]+)-\1(?![\p{L}\p{N}_])/giu;
-    let match: RegExpExecArray | null;
-    while ((match = hyphenRegex.exec(text)) !== null) {
-      if (REPEATED_WORD_EXCEPTIONS.has(match[1].toLowerCase())) continue;
-      hyphenCount++;
-      if (samples.length < 3) samples.push(previewSample(match[0]));
-    }
+    const acceptRepeated = (match: RegExpExecArray) =>
+      !overlapsProtected(match.index, match.index + match[0].length, protectedRanges);
+    const hyphen = scan(
+      text,
+      /(?<![\p{L}\p{N}_])([А-Яа-яЁёA-Za-z]+)-\1(?![\p{L}\p{N}_])/giu,
+      undefined,
+      (match) =>
+        acceptRepeated(match) && !REPEATED_WORD_EXCEPTIONS.has(match[1].toLowerCase()),
+    );
+    const daRepeat = scan(
+      text,
+      /(?<![\p{L}\p{N}_])([А-Яа-яЁёA-Za-z]+)[ \t]*,[ \t]*да[ \t]*,[ \t]*\1(?![\p{L}\p{N}_])/giu,
+      undefined,
+      acceptRepeated,
+    );
     const spaced = scan(
       text,
-      /(?<![\p{L}\p{N}_])([\p{L}\p{N}_]+)(?:[ \t]+|[ \t]*,[ \t]*)\1(?![\p{L}\p{N}_])/giu,
+      /(?<![\p{L}\p{N}_])([А-Яа-яЁёA-Za-z]+)(?:[ \t]+|[ \t]*,[ \t]*)\1(?![\p{L}\p{N}_])/giu,
+      undefined,
+      acceptRepeated,
     );
-    push("V13", mergeResults({ count: hyphenCount, samples }, spaced), true, "error");
+    const repeated = mergeResults(hyphen, daRepeat, spaced);
+    push("V13", repeated, true, "error", { "d-repeated-words": repeated.matches });
   }
 
   push(
@@ -235,11 +260,22 @@ export function validate(text: string, options: { sourceLength?: number } = {}):
       }
     }
     const separatorCount = scan(text, /^[ \t]*([-*•—_=])\1{2,}[ \t]*$/gm);
-    push("V15", mergeResults({ count: pageCount, samples }, separatorCount), true, "error");
+    push(
+      "V15",
+      mergeResults({ count: pageCount, samples, matches: [] }, separatorCount),
+      true,
+      "error",
+      { "d-empty-markers": separatorCount.matches },
+    );
   }
 
   if (!/\p{L}/u.test(text)) {
-    push("V16", { count: 1, samples: text.trim() ? [previewSample(text)] : [] }, false, "error");
+    push(
+      "V16",
+      { count: 1, samples: text.trim() ? [previewSample(text)] : [], matches: [] },
+      false,
+      "error",
+    );
   }
 
   {
@@ -251,6 +287,7 @@ export function validate(text: string, options: { sourceLength?: number } = {}):
         {
           count: 1,
           samples: [total > 0 ? `доля кириллицы ${Math.round(ratio * 100)}%` : "нет букв"],
+          matches: [],
         },
         false,
         "warning",
@@ -265,7 +302,11 @@ export function validate(text: string, options: { sourceLength?: number } = {}):
       if (removedRatio > MAX_REMOVED_RATIO) {
         push(
           "V18",
-          { count: 1, samples: [`удалено ${Math.round(removedRatio * 100)}%`] },
+          {
+            count: 1,
+            samples: [`удалено ${Math.round(removedRatio * 100)}%`],
+            matches: [],
+          },
           false,
           "warning",
         );
@@ -273,16 +314,28 @@ export function validate(text: string, options: { sourceLength?: number } = {}):
     }
   }
 
-  push(
-    "V19",
-    mergeResults(
-      scan(text, new RegExp(DASH_FALSE_START_SOURCE, "g")),
-      scan(text, new RegExp(COMMA_FALSE_START_SOURCE, "g")),
-      scan(text, new RegExp(FRAGMENT_FALSE_START_SOURCE, "gu")),
-    ),
-    true,
-    "error",
-  );
+  {
+    const acceptFalseStart = (match: RegExpExecArray) =>
+      !overlapsProtected(match.index, match.index + match[0].length, protectedRanges);
+    const dash = scan(text, new RegExp(DASH_FALSE_START_SOURCE, "g"), undefined, acceptFalseStart);
+    const comma = scan(
+      text,
+      new RegExp(COMMA_FALSE_START_SOURCE, "g"),
+      undefined,
+      acceptFalseStart,
+    );
+    const fragment = scan(
+      text,
+      new RegExp(FRAGMENT_FALSE_START_SOURCE, "gu"),
+      undefined,
+      acceptFalseStart,
+    );
+    push("V19", mergeResults(dash, comma, fragment), true, "error", {
+      "d-false-start-dash": dash.matches,
+      "d-false-start-comma": comma.matches,
+      "d-false-start-fragment": fragment.matches,
+    });
+  }
 
   {
     let stretchCount = 0;
@@ -302,7 +355,7 @@ export function validate(text: string, options: { sourceLength?: number } = {}):
         if (samples.length < 3) samples.push(previewSample(token.value));
       }
     }
-    push("V20", { count: stretchCount, samples }, true, "error");
+    push("V20", { count: stretchCount, samples, matches: [] }, true, "error");
   }
 
   push(
