@@ -163,11 +163,16 @@ describe("cleaner / speech", () => {
 
   it("removes positional and multiword fillers in boundaries", () => {
     expect(sFillersDelimited("Ну, пошли")).toBe("Пошли");
+    expect(sFillersDelimited("Ну пошли")).toBe("Пошли");
     expect(sFillersDelimited("мы, типа, сделали")).toBe("мы сделали");
     expect(sFillersDelimited("план — короче — готов")).toBe("план — готов");
     expect(sFillersDelimited("сделано, ну").trim()).toBe("сделано");
     expect(sFillersDelimited("ну и ладно")).toBe("ну и ладно");
     expect(sFillersDelimited("мы, как бы, сделали")).toBe("мы сделали");
+    expect(sFillersDelimited("Нужно выбрать вариант")).toBe("Нужно выбрать вариант");
+    expect(sFillersDelimited("Значительная сумма")).toBe("Значительная сумма");
+    expect(sFillersDelimited("Блины готовы")).toBe("Блины готовы");
+    expect(sFillersDelimited("Типаж у него яркий")).toBe("Типаж у него яркий");
   });
 
   it("normalizes elongations and keeps abbreviations", () => {

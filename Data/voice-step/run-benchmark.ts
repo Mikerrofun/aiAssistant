@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { claudeHubLlm } from "../../apps/api/src/integrations/llm/openai-compatible-llm";
+import { loadProjectEnv } from "../../apps/api/src/shared/lib/load-env";
 import { BASE_CASES } from "../../apps/api/src/features/assistant/models/registry";
 import { runAutofix } from "../../apps/api/src/features/assistant/voice-input/lib/autofix";
 import { hasViolation, validate } from "../../apps/api/src/features/assistant/voice-input/lib/autofix/validate";
@@ -347,6 +348,9 @@ function buildReport(input: {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  if (!args.noLlm) {
+    loadProjectEnv();
+  }
   const benchmark = JSON.parse(await readFile(args.file, "utf8")) as BenchmarkFile;
   if (!Array.isArray(benchmark.cases) || benchmark.cases.length === 0) {
     throw new Error("В benchmark JSON нет массива cases");

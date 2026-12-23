@@ -64,7 +64,7 @@ export function sFillersDelimited(text: string): string {
     );
 
     current = current.replace(
-      new RegExp(`(^|[.!?…][ \\t]*|\\n[ \\t]*)(?:${positional})(?:[ \\t]*,)?[ \\t]*([а-яёА-ЯЁ])`, "gimu"),
+      new RegExp(`(^|[.!?…][ \\t]*|\\n[ \\t]*)(?:${positional})(?:[ \\t]*,[ \\t]*|[ \\t]+)([а-яёА-ЯЁ])`, "gimu"),
       (_match, prefix: string, next: string) => `${prefix}${capitalizeFirstLetter(next)}`,
     );
 
