@@ -12,6 +12,8 @@ import {
 } from "drizzle-orm/pg-core";
 
 export const assistantRunStatusEnum = pgEnum("assistant_run_status", ["PROCESSING", "DONE", "FAILED"]);
+export const assistantRunSourceEnum = pgEnum("assistant_run_source", ["voice", "text"]);
+export const assistantRunStageEnum = pgEnum("assistant_run_stage", ["created", "stt", "validation", "done", "failed"]);
 export const assistantContextStatusEnum = pgEnum("assistant_context_status", ["IN_CONTEXT", "ARCHIVED"]);
 
 export type AssistantTool = { name: string; description: string };
@@ -33,6 +35,8 @@ export const assistantRuns = pgTable(
     assistantId: uuid("assistant_id")
       .notNull()
       .references(() => assistants.id, { onDelete: "restrict" }),
+    source: assistantRunSourceEnum("source").notNull(),
+    stage: assistantRunStageEnum("stage").notNull().default("created"),
     promptVersion: text("prompt_version"),
     status: assistantRunStatusEnum("status").notNull().default("PROCESSING"),
     textBefore: text("text_before"),
@@ -41,8 +45,8 @@ export const assistantRuns = pgTable(
     contentHash: text("content_hash"),
     error: text("error"),
     pipelineStats: jsonb("pipeline_stats").$type<Record<string, unknown> | null>(),
+    costs: jsonb("costs").$type<AssistantCostBreakdown | null>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("assistant_runs_assistant_created_idx").on(table.assistantId, table.createdAt.desc()),
@@ -70,26 +74,6 @@ export const assistantContext = pgTable(
   ],
 );
 
-export const assistantCosts = pgTable(
-  "assistant_costs",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    assistantId: uuid("assistant_id")
-      .notNull()
-      .references(() => assistants.id, { onDelete: "restrict" }),
-    runId: uuid("run_id")
-      .notNull()
-      .references(() => assistantRuns.id, { onDelete: "cascade" }),
-    costs: jsonb("costs").$type<AssistantCostBreakdown>().notNull().default({}),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("assistant_costs_run_unique_idx").on(table.runId),
-    index("assistant_costs_assistant_created_idx").on(table.assistantId, table.createdAt.desc()),
-  ],
-);
-
 export type AssistantRow = typeof assistants.$inferSelect;
 export type AssistantRunRow = typeof assistantRuns.$inferSelect;
 export type AssistantContextRow = typeof assistantContext.$inferSelect;
-export type AssistantCostRow = typeof assistantCosts.$inferSelect;

@@ -19,6 +19,9 @@ export type AssistantStageCost = {
   completionTokens: number | null;
   reasoningTokens: number | null;
   requests: number;
+  routingProvider?: string | null;
+  durationSeconds?: number | null;
+  usageByModel?: Record<string, LlmUsageTotals>;
 };
 
 export type AssistantCostBreakdown = Record<string, AssistantStageCost>;

@@ -40,12 +40,41 @@ export const MODEL_CATALOG = {
     kind: "speech-to-text",
     purpose: "Распознавание аудио",
   },
+  "openai/whisper-large-v3-turbo": {
+    id: "openai/whisper-large-v3-turbo",
+    name: "Whisper large v3 turbo",
+    providerId: "openrouter",
+    kind: "speech-to-text",
+    purpose: "Резервное распознавание аудио",
+  },
+  "deepseek-v4.1-flash-1017": {
+    id: "deepseek-v4.1-flash-1017",
+    name: "DeepSeek v4.1 Flash",
+    providerId: "claudehub",
+    kind: "language-model",
+    purpose: "Очистка транскрипта",
+  },
+  // Compatibility alias for integrations that still import the previous catalog key.
   "deepseek-v4.1-flash": {
     id: "deepseek-v4.1-flash",
     name: "DeepSeek v4.1 Flash",
     providerId: "claudehub",
     kind: "language-model",
-    purpose: "Очистка транскрипта",
+    purpose: "Совместимость старых клиентов",
+  },
+  "Qwen-3.8-Max": {
+    id: "Qwen-3.8-Max",
+    name: "Qwen 3.8 Max",
+    providerId: "claudehub",
+    kind: "language-model",
+    purpose: "Резервная очистка транскрипта",
+  },
+  "kimi-k3.1-pro": {
+    id: "kimi-k3.1-pro",
+    name: "Kimi K3.1 Pro",
+    providerId: "claudehub",
+    kind: "language-model",
+    purpose: "Резервная очистка транскрипта",
   },
 } as const satisfies Record<string, ModelDefinition>;
 
@@ -54,9 +83,25 @@ export type ProfileCaseChain = { models: readonly ModelDefinition[] };
 
 export const BASE_CASES: Record<ModelCase, ProfileCaseChain> = {
   transcriptStep: {
-    models: [MODEL_CATALOG["deepseek-v4.1-flash"]],
+    models: [
+      MODEL_CATALOG["deepseek-v4.1-flash-1017"],
+      MODEL_CATALOG["Qwen-3.8-Max"],
+      MODEL_CATALOG["kimi-k3.1-pro"],
+    ],
   },
 };
+
+export type SttRoutingCandidate = {
+  model: ModelDefinition;
+  provider: "deepinfra" | "together";
+  attempts: number;
+};
+
+export const STT_CHAIN: readonly SttRoutingCandidate[] = [
+  { model: MODEL_CATALOG["openai/whisper-large-v3"], provider: "deepinfra", attempts: 1 },
+  { model: MODEL_CATALOG["openai/whisper-large-v3"], provider: "together", attempts: 1 },
+  { model: MODEL_CATALOG["openai/whisper-large-v3-turbo"], provider: "deepinfra", attempts: 1 },
+];
 
 export function getPublicModelSettings() {
   return {

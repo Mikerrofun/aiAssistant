@@ -12,7 +12,9 @@ export type AssistantRun = {
   error: string | null;
   pipelineStats: Record<string, unknown> | null;
   createdAt: Date;
-  updatedAt: Date;
+  source: "voice" | "text";
+  stage: "created" | "stt" | "validation" | "done" | "failed";
+  costs: Record<string, unknown> | null;
 };
 
 export type DoneRunSummary = {
