@@ -40,3 +40,20 @@ export async function listRunHistory(limit: number): Promise<AssistantRunHistory
     throw new AppError("service_unavailable", 503, "Сервис временно недоступен");
   }
 }
+
+export async function getRunHistoryById(id: string): Promise<AssistantRunHistoryItem> {
+  if (!UUID_REGEX.test(id)) {
+    throw new AppError("run_not_found", 404, "Запуск не найден");
+  }
+  const assistant = await getMainAssistantOrThrow();
+  let run: AssistantRunHistoryItem | null;
+  try {
+    run = await assistantRunsRepository.getHistoryById(assistant.id, id);
+  } catch {
+    throw new AppError("service_unavailable", 503, "Сервис временно недоступен");
+  }
+  if (!run) {
+    throw new AppError("run_not_found", 404, "Запуск не найден");
+  }
+  return run;
+}

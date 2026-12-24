@@ -1,6 +1,12 @@
 import type { AssistantCostBreakdown, PipelineStats } from "../models/types";
+import type { AssistantRunHistoryItem } from "@/entities/assistant-run/model/types";
 import { finalizeAssistantRun, persistSpeechToTextResult, persistValidationResult } from "./model/persist-run";
-import { createProcessingRunOrThrow, getMainAssistantOrThrow, safeFailRun } from "./model/process-run";
+import {
+  createProcessingRunOrThrow,
+  createProcessingRunRecordOrThrow,
+  getMainAssistantOrThrow,
+  safeFailRun,
+} from "./model/process-run";
 import { ASSISTANT_RUN_SOURCE, ASSISTANT_RUN_STAGE } from "./model/config";
 import type { AssistantRunResult } from "./model/types";
 import { runVoiceRun, VoiceRunError } from "../voice-input/voice-run";
@@ -39,15 +45,11 @@ function getPipelineStats(voiceRun: VoiceRunResult): PipelineStats | null {
   return Object.keys(stats).length > 0 ? stats : null;
 }
 
-export async function runAssistantRun(input: AssistantRunInput): Promise<AssistantRunResult> {
-  const assistant = await getMainAssistantOrThrow();
-  const source = input.source === "voice" ? ASSISTANT_RUN_SOURCE.voice : ASSISTANT_RUN_SOURCE.text;
-  const runId = await createProcessingRunOrThrow(assistant.id, {
-    source,
-    stage: input.source === "voice" ? ASSISTANT_RUN_STAGE.stt : ASSISTANT_RUN_STAGE.validation,
-    textBefore: input.source === "text" ? input.input.text : null,
-  });
-
+async function executeAssistantRun(
+  assistantId: string,
+  runId: string,
+  input: AssistantRunInput,
+): Promise<AssistantRunResult> {
   const costs: AssistantCostBreakdown = {};
   const observers: VoiceRunObservers = {
     onTranscript: async (event) => {
@@ -118,7 +120,7 @@ export async function runAssistantRun(input: AssistantRunInput): Promise<Assista
 
   try {
     const { createdAt } = await finalizeAssistantRun({
-      assistantId: assistant.id,
+      assistantId,
       runId,
       textAfter: validationRun.textAfter,
     });
@@ -141,6 +143,49 @@ export async function runAssistantRun(input: AssistantRunInput): Promise<Assista
     await safeFailRun(runId, "save_failed");
     throw new AppError("save_failed", 500, "Сервис временно недоступен");
   }
+}
+
+export async function runAssistantRun(input: AssistantRunInput): Promise<AssistantRunResult> {
+  const assistant = await getMainAssistantOrThrow();
+  const source = input.source === "voice" ? ASSISTANT_RUN_SOURCE.voice : ASSISTANT_RUN_SOURCE.text;
+  const runId = await createProcessingRunOrThrow(assistant.id, {
+    source,
+    stage: input.source === "voice" ? ASSISTANT_RUN_STAGE.stt : ASSISTANT_RUN_STAGE.validation,
+    textBefore: input.source === "text" ? input.input.text : null,
+  });
+
+  return executeAssistantRun(assistant.id, runId, input);
+}
+
+export async function enqueueAssistantRun(
+  input: AssistantRunInput,
+): Promise<AssistantRunHistoryItem> {
+  const assistant = await getMainAssistantOrThrow();
+  const source = input.source === "voice" ? ASSISTANT_RUN_SOURCE.voice : ASSISTANT_RUN_SOURCE.text;
+  const stage = input.source === "voice" ? ASSISTANT_RUN_STAGE.stt : ASSISTANT_RUN_STAGE.validation;
+  const run = await createProcessingRunRecordOrThrow(assistant.id, {
+    source,
+    stage,
+    textBefore: input.source === "text" ? input.input.text : null,
+  });
+
+  void executeAssistantRun(assistant.id, run.id, input).catch((error) => {
+    if (error instanceof AppError) return;
+    console.error(
+      "[assistant-run] background run failed:",
+      error instanceof Error ? error.message : error,
+    );
+  });
+
+  return {
+    id: run.id,
+    source: run.source,
+    stage: run.stage,
+    status: run.status,
+    text: null,
+    error: null,
+    createdAt: run.createdAt,
+  };
 }
 
 export type { AssistantRunResult } from "./model/types";

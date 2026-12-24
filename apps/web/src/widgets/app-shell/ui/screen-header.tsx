@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronLeft, MoreHorizontal, X } from "lucide-react";
+import { useAssistantRunStore } from "@/entities/assistant-run/model/store";
 import { APP_NAME } from "@/shared/config/app";
 import { getBackFallback, isRootRoute } from "@/shared/config/navigation";
 import { IconButton } from "@/shared/ui/icon-button";
@@ -11,25 +12,34 @@ type TelegramGlobal = Window & {
 };
 
 export function ScreenHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
-  const pathname = usePathname() ?? "/";
+  const pathname = usePathname() ?? "/agent";
   const router = useRouter();
+  const requestNavigation = useAssistantRunStore((state) => state.requestNavigation);
   const root = isRootRoute(pathname);
 
   const handleLeft = () => {
     if (root) {
       const webApp = (window as TelegramGlobal).Telegram?.WebApp;
       if (webApp?.close) {
+        if (!requestNavigation("/agent")) return;
         webApp.close();
-      } else if (pathname !== "/") {
-        router.push("/");
+      } else if (pathname !== "/agent") {
+        if (requestNavigation("/agent")) {
+          router.push("/agent");
+        }
       }
       return;
     }
 
     if (window.history.length > 1) {
-      router.back();
+      if (requestNavigation("__BACK__")) {
+        router.back();
+      }
     } else {
-      router.push(getBackFallback(pathname));
+      const fallback = getBackFallback(pathname);
+      if (requestNavigation(fallback)) {
+        router.push(fallback);
+      }
     }
   };
 

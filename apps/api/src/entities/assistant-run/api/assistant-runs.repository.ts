@@ -148,4 +148,22 @@ export const assistantRunsRepository = {
       .orderBy(desc(assistantRuns.createdAt), desc(assistantRuns.id))
       .limit(limit);
   },
+
+  async getHistoryById(assistantId: string, id: string): Promise<AssistantRunHistoryItem | null> {
+    const [row] = await getDb()
+      .select({
+        id: assistantRuns.id,
+        source: assistantRuns.source,
+        stage: assistantRuns.stage,
+        status: assistantRuns.status,
+        text: assistantRuns.textAfter,
+        error: assistantRuns.error,
+        createdAt: assistantRuns.createdAt,
+      })
+      .from(assistantRuns)
+      .where(and(eq(assistantRuns.assistantId, assistantId), eq(assistantRuns.id, id)))
+      .limit(1);
+
+    return row ?? null;
+  },
 };

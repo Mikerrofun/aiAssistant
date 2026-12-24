@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import {
-  getDoneRun,
+  getRunHistoryById,
   listDoneRuns,
   listRunHistory,
 } from "@/features/assistant/voice-input/model/transcript-history";
@@ -33,7 +33,7 @@ export function registerRunsRoutes(app: FastifyInstance): void {
 
   app.get("/api/assistant/runs/:id", async (request, reply) => {
     const params = request.params as { id: string };
-    const run = await getDoneRun(params.id);
+    const run = await getRunHistoryById(params.id);
     return reply.send({ run });
   });
 }

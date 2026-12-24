@@ -11,10 +11,10 @@ export default function NotFound() {
       <EmptyState
         icon={<Compass />}
         title="Такого раздела нет"
-        description="Проверьте адрес или вернитесь на главный экран — там собраны задачи, проекты и сводка."
+        description="Проверьте адрес или вернитесь к агенту — оттуда доступны задачи, проекты и контент."
         action={
-          <Link href="/" className={buttonStyles({ size: "sm" })}>
-            На главную
+          <Link href="/agent" className={buttonStyles({ size: "sm" })}>
+            К агенту
           </Link>
         }
       />

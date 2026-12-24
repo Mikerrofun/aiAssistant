@@ -7,9 +7,9 @@ import { revealDelay } from "@/shared/lib/motion";
 import { CardList } from "@/shared/ui/card";
 import { InfoNote } from "@/shared/ui/info-note";
 
-export type SummaryTab = "today" | "tomorrow" | "overdue";
+export type TasksTab = "today" | "tomorrow" | "overdue";
 
-export function SummaryGroups({
+export function TasksGroups({
   groups,
   projectById,
   tab,
@@ -18,7 +18,7 @@ export function SummaryGroups({
 }: {
   groups: [string, Task[]][];
   projectById: Map<string, Project>;
-  tab: SummaryTab;
+  tab: TasksTab;
   todayKey: string;
   onToggle: (taskId: string) => void;
 }) {

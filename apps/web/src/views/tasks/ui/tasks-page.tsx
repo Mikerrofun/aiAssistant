@@ -18,9 +18,9 @@ import { buttonStyles } from "@/shared/ui/button";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { PageHeading } from "@/shared/ui/page-heading";
 import { SegmentedTabs } from "@/shared/ui/segmented-tabs";
-import { SummaryGroups, type SummaryTab } from "./summary-groups";
+import { TasksGroups, type TasksTab } from "./tasks-groups";
 
-const TAB_TITLES: Record<SummaryTab, string> = {
+const TAB_TITLES: Record<TasksTab, string> = {
   today: "Сегодня",
   tomorrow: "Завтра",
   overdue: "Просрочено",
@@ -30,12 +30,12 @@ function sortByTime(tasks: Task[]) {
   return tasks.slice().sort((a, b) => timeToMinutes(a.dueTime) - timeToMinutes(b.dueTime));
 }
 
-export function SummaryPage() {
+export function TasksPage() {
   const projects = useProjectStore((state) => state.projects);
   const tasks = useTaskStore((state) => state.tasks);
   const toggleTask = useTaskStore((state) => state.toggleTask);
   const logAudit = useAuditStore((state) => state.log);
-  const [tab, setTab] = useState<SummaryTab>("today");
+  const [tab, setTab] = useState<TasksTab>("today");
 
   const todayKey = getTodayKey();
   const tomorrowKey = shiftDateKey(todayKey, 1);
@@ -43,7 +43,7 @@ export function SummaryPage() {
   const { taskGroups, projectById, currentTasks } = useMemo(() => {
     const activeTasks = tasks.filter((task) => task.status === "IN_PROGRESS");
 
-    const grouped: Record<SummaryTab, Task[]> = {
+    const grouped: Record<TasksTab, Task[]> = {
       today: sortByTime(activeTasks.filter((task) => task.dueDate === todayKey)),
       tomorrow: sortByTime(activeTasks.filter((task) => task.dueDate === tomorrowKey)),
       overdue: activeTasks
@@ -90,10 +90,26 @@ export function SummaryPage() {
 
   return (
     <div className="space-y-5 pb-6 pt-5">
-      <PageHeading title="Сводка" description={formatDateWithWeekday(todayKey)} />
+      <PageHeading
+        title="Задачи"
+        description={formatDateWithWeekday(todayKey)}
+        action={
+          <Link
+            href="/tasks/new"
+            aria-label="Добавить задачу"
+            className={buttonStyles({
+              variant: "primary-soft",
+              size: "icon",
+              className: "size-11 rounded-2xl",
+            })}
+          >
+            <Plus className="size-5" aria-hidden="true" />
+          </Link>
+        }
+      />
 
       <SegmentedTabs
-        ariaLabel="Период сводки"
+        ariaLabel="Период задач"
         variant="solid"
         items={[
           { value: "today", label: "Сегодня" },
@@ -101,7 +117,7 @@ export function SummaryPage() {
           { value: "overdue", label: "Просрочено" },
         ]}
         value={tab}
-        onChange={(value) => setTab(value as SummaryTab)}
+        onChange={(value) => setTab(value as TasksTab)}
       />
 
       <h2 className="font-display text-[18px] font-bold tracking-[-0.01em] text-foreground">
@@ -115,7 +131,7 @@ export function SummaryPage() {
               <EmptyState
                 icon={<CalendarDays />}
                 title="На сегодня задач нет"
-                description="Добавьте задачу вручную или надиктуйте её голосом — она появится в сводке."
+                description="Добавьте задачу вручную или надиктуйте её агенту — она появится здесь и в проекте."
                 action={
                   <Link
                     href="/tasks/new"
@@ -143,7 +159,7 @@ export function SummaryPage() {
             ) : null}
           </>
         ) : (
-          <SummaryGroups
+          <TasksGroups
             groups={taskGroups}
             projectById={projectById}
             tab={tab}

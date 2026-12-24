@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { acceptVoiceInput } from "@/features/assistant/voice-input";
+import { enqueueVoiceInput } from "@/features/assistant/voice-input";
 import { validateAudioMeta } from "@/features/assistant/voice-input/model/input-validation";
 import { AppError } from "@/shared/lib/errors";
 
@@ -43,12 +43,12 @@ export function registerVoiceRoutes(app: FastifyInstance): void {
       throw new AppError(validation.code, 400, validation.message);
     }
 
-    const result = await acceptVoiceInput({
+    const result = await enqueueVoiceInput({
       audio: audioBuffer,
       mimeType,
       durationMs,
     });
 
-    return reply.send(result);
+    return reply.code(202).send(result);
   });
 }
