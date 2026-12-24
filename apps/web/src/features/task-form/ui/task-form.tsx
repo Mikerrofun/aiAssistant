@@ -127,7 +127,7 @@ export function TaskForm({
     if (projectId) {
       router.push(`/projects/${projectId}`);
     } else {
-      router.push("/");
+      router.push("/tasks");
     }
   };
 
@@ -140,7 +140,7 @@ export function TaskForm({
       detail: `«${existingTask?.title ?? title}»`,
       outcome: "CANCELLED",
     });
-    router.push(`/projects/${existingTask?.projectId ?? "/"}`);
+    router.push(existingTask?.projectId ? `/projects/${existingTask.projectId}` : "/tasks");
   };
 
   return (

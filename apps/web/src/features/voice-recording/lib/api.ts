@@ -1,3 +1,4 @@
+import type { AssistantRunHistoryItem } from "@/entities/assistant-run/model/types";
 import { getApiBaseUrl } from "@/shared/api/base-url";
 
 export type TranscriptRun = {
@@ -55,7 +56,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   throw new ApiError(code, response.status, errorMessageFor(code, response.status, serverMessage));
 }
 
-export async function submitVoiceRecording(blob: Blob, durationMs?: number): Promise<TranscriptRun> {
+export async function submitVoiceRecording(
+  blob: Blob,
+  durationMs?: number,
+): Promise<AssistantRunHistoryItem> {
   const form = new FormData();
   const baseMime = blob.type.split(";")[0] || "audio/webm";
   const extension = baseMime.includes("ogg")
@@ -73,14 +77,14 @@ export async function submitVoiceRecording(blob: Blob, durationMs?: number): Pro
     form.append("durationMs", String(Math.round(durationMs)));
   }
 
-  return request<TranscriptRun>("/api/voice/transcriptions", {
+  return request<AssistantRunHistoryItem>("/api/voice/transcriptions", {
     method: "POST",
     body: form,
   });
 }
 
-export async function submitTextInput(text: string): Promise<TranscriptRun> {
-  return request<TranscriptRun>("/api/assistant/text-inputs", {
+export async function submitTextInput(text: string): Promise<AssistantRunHistoryItem> {
+  return request<AssistantRunHistoryItem>("/api/assistant/text-inputs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
@@ -92,7 +96,9 @@ export async function fetchRuns(limit = 50): Promise<TranscriptRun[]> {
   return result.runs;
 }
 
-export async function fetchRun(id: string): Promise<TranscriptRun> {
-  const result = await request<{ run: TranscriptRun }>(`/api/assistant/runs/${encodeURIComponent(id)}`);
+export async function fetchRun(id: string): Promise<AssistantRunHistoryItem> {
+  const result = await request<{ run: AssistantRunHistoryItem }>(
+    `/api/assistant/runs/${encodeURIComponent(id)}`,
+  );
   return result.run;
 }

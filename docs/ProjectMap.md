@@ -29,6 +29,7 @@
 | `VoiceValidation.md` | [`docs/Prompt/VoiceValidation.md`](Prompt/VoiceValidation.md) | Частично | System-промпт `voice_validation` для JSON diff в LLM-этапе ValidationRun. Текст промпта актуален и напрямую читается скриптами `Data/voice-step/run-benchmark.ts` и `apps/api/src/scripts/update-voice-validation-prompt.ts`. Устарели служебные пометки: `Suggested file_version: 1` и «не сидится автоматически» — в `apps/api/src/shared/db/seed.ts` и `update-voice-validation-prompt.ts` уже используется версия `2`. |
 | `README.md` (AsistantRunConnect) | [`docs/AsistantRunConnect/README.md`](AsistantRunConnect/README.md) | Актуальная | Границы и структура мини-фичи подключения `assistant_runs` к журналу действий `/settings/audit`. |
 | `AsistantRunConnect.md` | [`docs/AsistantRunConnect/feature/AsistantRunConnect.md`](AsistantRunConnect/feature/AsistantRunConnect.md) | Актуальная | Реализация эндпоинта `GET /api/assistant/runs/history`, персистентного `useAuditStore` (`localStorage`), дедупликации и ленивой дозагрузки на `/settings/audit`. |
+| `FrontendRefactorV1.md` | [`docs/FrontendRefactorV1/feature/FrontendRefactorV1.md`](FrontendRefactorV1/feature/FrontendRefactorV1.md) | Актуальная | Рефакторинг навигации (ветка `FrontentRefactorV1`): центральная вкладка `/agent` со встроенным голосом/текстом, удаление `/voice`, `/voice/review` и `/summary`, переименование «Сводки» в `/tasks`, асинхронный ответ `202 Accepted` для голоса/текста, `GET /api/assistant/runs/:id` для любых статусов и персистентный `useAssistantRunStore` (`localStorage`) с защитой от ухода во время записи. |
 | `ProjectsLittleData.md` | [`ProjectsLittleData.md`](../ProjectsLittleData.md) | Актуальная | Реестр 5 проектов верхнего уровня («Саморазвитие», «Движение „Здоровье Здоровых“», «Impact комитет», «Экстракт», «Ремонт»), их внутренняя структура и правила классификации материалов (версия 1.0). В `docs/README.md` пока не упомянут. |
 | `AGENTS.md` (корень) | [`AGENTS.md`](../AGENTS.md) | Актуальная | Автогенерируемые правила Next.js для AI-агентов (предупреждение о breaking changes и `node_modules/next/dist/docs/`). |
 | `AGENTS.md` (web) | [`apps/web/AGENTS.md`](../apps/web/AGENTS.md) | Актуальная | Такая же автогенерируемая копия правил Next.js внутри `apps/web`. |
@@ -51,9 +52,10 @@
 Реализован **transcript agent** (приём голоса/текста → очистка → сохранение в БД → история → список моделей):
 
 - **HTTP-эндпоинты** (`apps/api/src/app/routes/`):
-  - `POST /api/voice/transcriptions` — приём аудио (`multipart/form-data`, валидация MIME/размера/длительности).
-  - `POST /api/assistant/text-inputs` — приём готового текста (пропускает STT).
-  - `GET /api/assistant/runs` и `GET /api/assistant/runs/:id` — история успешных прогонов (`DONE`).
+  - `POST /api/voice/transcriptions` — приём аудио (`multipart/form-data`, синхронная валидация MIME/размера/длительности), фоновый запуск пайплайна, немедленный ответ `202 Accepted`.
+  - `POST /api/assistant/text-inputs` — приём готового текста (синхронная валидация, пропускает STT), фоновый запуск пайплайна, немедленный ответ `202 Accepted`.
+  - `GET /api/assistant/runs` — история успешных прогонов (`DONE`).
+  - `GET /api/assistant/runs/:id` — состояние конкретного запуска с любым статусом (`PROCESSING` / `DONE` / `FAILED`).
   - `GET /api/assistant/runs/history` — минимальная история прогонов для журнала действий (`id`, `source`, `stage`, `status`, `text`, `error`, `createdAt`, включая `PROCESSING`/`FAILED`).
   - `GET /api/assistant/models` — публичная конфигурация провайдеров, моделей и цепочек из реестра.
 - **Пайплайн обработки** (`apps/api/src/features/assistant/`):
@@ -72,15 +74,15 @@
 ### Фронтенд (`apps/web`)
 
 - **Каркас и FSD-слои:** `app`, `views`, `widgets`, `features`, `entities`, `shared`. Мобильная оболочка `AppShell` (`max-w-[430px]`) с `ScreenHeader`, `BottomNav` и `QuickActionsSheet`.
+- **Нижняя навигация** (`shared/config/navigation.ts`): `Задачи` (`/tasks`) · `Проекты` (`/projects`) · **`Агент`** (`/agent`, по центру) · `Контент` (`/content`) · `Настройки` (`/settings`).
 - **Маршруты** (`apps/web/src/app/`):
-  - `/` (главная), `/summary` (сводка задач),
+  - `/` (редирект на `/agent`), `/agent` (голос/текст, быстрые действия, фоновая обработка и скрываемые результаты),
+  - `/tasks` (динамические задачи: сегодня / завтра / просрочено), `/tasks/new`, `/tasks/[id]`,
   - `/projects`, `/projects/new`, `/projects/[id]`,
-  - `/tasks/new`, `/tasks/[id]`,
   - `/content`, `/content/generate`, `/content/posts/[id]`, `/content/posts/[id]/versions`, `/content/sources`,
-  - `/voice`, `/voice/review`,
   - `/settings` и подстраницы (`profile`, `ai`, `notifications`, `storage`, `balance`, `bot-commands`, `audit`).
 - **Подключено к реальному API:**
-  - `/voice` и `/voice/review` — реальный `MediaRecorder` (`features/voice-recording`), отправка аудио и загрузка истории прогонов из `apps/api`.
+  - `/agent` — реальный `MediaRecorder` (`features/voice-recording`), отправка голоса/текста (`202 Accepted`), глобальный `useAssistantRunStore` (`localStorage`, ключ `ai-assistant:agent-runs:v1`) с поллингом только при наличии `PROCESSING`, синяя точка на табе и защита от ухода во время активной записи ([`FrontendRefactorV1.md`](FrontendRefactorV1/feature/FrontendRefactorV1.md)).
   - `/settings/ai` (через `features/assistant-models` и `app/api/assistant/models/route.ts`) — отображение конфигурации моделей.
   - `/settings/audit` — персистентный `useAuditStore` (`localStorage`, ключ `ai-assistant:audit-history:v1`) с ленивой дозагрузкой из `GET /api/assistant/runs/history` при открытии страницы ([`AsistantRunConnect.md`](AsistantRunConnect/feature/AsistantRunConnect.md)).
 - **Пока только UI + клиентские Zustand-сторы (без бэкенда и без персистентности):**
