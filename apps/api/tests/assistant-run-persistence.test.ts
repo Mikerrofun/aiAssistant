@@ -141,6 +141,7 @@ beforeEach(() => {
     name: "AI-ассистент",
     promptVersion: "1",
     tools: [],
+    contextTtlMinutes: 180,
     createdAt,
     updatedAt: createdAt,
   });

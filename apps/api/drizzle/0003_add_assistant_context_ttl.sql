@@ -1,0 +1,2 @@
+ALTER TABLE "assistants" ADD COLUMN "context_ttl_minutes" integer DEFAULT 180 NOT NULL;--> statement-breakpoint
+ALTER TABLE "assistants" ADD CONSTRAINT "assistants_context_ttl_minutes_check" CHECK ("assistants"."context_ttl_minutes" >= 0);

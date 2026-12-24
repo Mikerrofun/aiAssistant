@@ -2,7 +2,9 @@ import type { AssistantRunSource, AssistantRunStage } from "@/entities/assistant
 import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
 import { sql } from "drizzle-orm";
 import {
+  check,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgTable,
@@ -17,15 +19,23 @@ export const assistantContextStatusEnum = pgEnum("assistant_context_status", ["I
 
 export type AssistantTool = { name: string; description: string };
 
-export const assistants = pgTable("assistants", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  key: text("key").notNull().unique(),
-  name: text("name").notNull(),
-  promptVersion: text("prompt_version").notNull().default("1"),
-  tools: jsonb("tools").$type<AssistantTool[]>().notNull().default([]),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const assistants = pgTable(
+  "assistants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    key: text("key").notNull().unique(),
+    name: text("name").notNull(),
+    promptVersion: text("prompt_version").notNull().default("1"),
+    tools: jsonb("tools").$type<AssistantTool[]>().notNull().default([]),
+    // 0 means dialog memory is disabled (no context entries are included in agent requests).
+    contextTtlMinutes: integer("context_ttl_minutes").notNull().default(180),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check("assistants_context_ttl_minutes_check", sql`${table.contextTtlMinutes} >= 0`),
+  ],
+);
 
 export const assistantRuns = pgTable(
   "assistant_runs",

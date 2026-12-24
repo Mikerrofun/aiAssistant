@@ -1,4 +1,5 @@
 import { assistantRunsRepository } from "@/entities/assistant-run/api/assistant-runs.repository";
+import type { AssistantRunHistoryItem } from "@/entities/assistant-run/model/types";
 import { AppError } from "@/shared/lib/errors";
 import { getMainAssistantOrThrow } from "@/features/assistant/assistant-run/model/process-run";
 import type { AcceptedRun } from "./types";
@@ -29,4 +30,13 @@ export async function getDoneRun(id: string): Promise<AcceptedRun> {
     throw new AppError("run_not_found", 404, "Транскрипт не найден");
   }
   return run;
+}
+
+export async function listRunHistory(limit: number): Promise<AssistantRunHistoryItem[]> {
+  const assistant = await getMainAssistantOrThrow();
+  try {
+    return await assistantRunsRepository.listHistory(assistant.id, limit);
+  } catch {
+    throw new AppError("service_unavailable", 503, "Сервис временно недоступен");
+  }
 }

@@ -27,3 +27,13 @@ export type DoneRunSummary = {
   text: string;
   createdAt: Date;
 };
+
+export type AssistantRunHistoryItem = {
+  id: string;
+  source: AssistantRunSource | null;
+  stage: AssistantRunStage | null;
+  status: RunStatus;
+  text: string | null;
+  error: string | null;
+  createdAt: Date;
+};

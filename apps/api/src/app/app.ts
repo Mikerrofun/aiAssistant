@@ -6,6 +6,7 @@ import { getServerConfig } from "@/shared/lib/env";
 import { AppError } from "@/shared/lib/errors";
 import { registerModelsRoutes } from "./routes/models.routes";
 import { registerRunsRoutes } from "./routes/runs.routes";
+import { registerSettingsRoutes } from "./routes/settings.routes";
 import { registerTextRoutes } from "./routes/text.routes";
 import { registerVoiceRoutes } from "./routes/voice.routes";
 
@@ -21,7 +22,7 @@ export async function createApp(): Promise<FastifyInstance> {
       }
       callback(null, false);
     },
-    methods: ["GET", "POST"],
+    methods: ["GET", "POST", "PATCH"],
   });
 
   await app.register(multipart, {
@@ -74,6 +75,7 @@ export async function createApp(): Promise<FastifyInstance> {
   registerTextRoutes(app);
   registerRunsRoutes(app);
   registerModelsRoutes(app);
+  registerSettingsRoutes(app);
 
   return app;
 }
