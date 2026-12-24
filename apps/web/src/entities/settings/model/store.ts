@@ -9,7 +9,6 @@ const INITIAL_SETTINGS: UserSettings = {
   reminderRule: "DAY_BEFORE",
   overdueControlEnabled: true,
   historyEnabled: true,
-  dialogContextTtl: "ONE_HOUR",
   archiveRetention: "ONE_YEAR",
   tempFilesRetention: "THIRTY_DAYS",
 };

@@ -1,7 +1,16 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { CheckSquare, Folder, Mic, PenLine, ScrollText, SlidersHorizontal } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  CheckSquare,
+  Folder,
+  Loader2,
+  Mic,
+  PenLine,
+  RefreshCw,
+  ScrollText,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useAuditStore } from "@/entities/audit/model/store";
 import {
   AUDIT_CATEGORY_LABELS,
@@ -10,10 +19,12 @@ import {
 } from "@/entities/audit/model/types";
 import { formatDateTime } from "@/shared/lib/date";
 import { revealDelay } from "@/shared/lib/motion";
+import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import { Chip } from "@/shared/ui/chip";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { IconTile } from "@/shared/ui/icon-tile";
+import { InfoNote } from "@/shared/ui/info-note";
 import { PageHeading } from "@/shared/ui/page-heading";
 import { SegmentedTabs } from "@/shared/ui/segmented-tabs";
 
@@ -28,18 +39,45 @@ const CATEGORY_ICONS: Record<AuditCategory, ReactNode> = {
 };
 
 const CATEGORY_ORDER: AuditCategory[] = ["TASK", "PROJECT", "CONTENT", "VOICE", "SETTINGS"];
+const subscribeNoop = () => () => {};
 
 export function AuditPage() {
+  const isClient = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
   const events = useAuditStore((state) => state.events);
+  const isSyncing = useAuditStore((state) => state.isSyncing);
+  const syncError = useAuditStore((state) => state.syncError);
+  const lastSyncedAt = useAuditStore((state) => state.lastSyncedAt);
+  const syncAssistantRuns = useAuditStore((state) => state.syncAssistantRuns);
   const [filter, setFilter] = useState<AuditFilter>("ALL");
 
-  const filteredEvents = filter === "ALL" ? events : events.filter((event) => event.category === filter);
+  useEffect(() => {
+    void syncAssistantRuns();
+  }, [syncAssistantRuns]);
+
+  const visibleEvents = isClient ? events : [];
+  const filteredEvents =
+    filter === "ALL" ? visibleEvents : visibleEvents.filter((event) => event.category === filter);
 
   return (
     <div className="space-y-5 pb-6 pt-5">
       <PageHeading
         title="Журнал действий"
         description="Подтверждения, изменения и результаты операций ассистента."
+        action={
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label="Обновить журнал действий"
+            disabled={isSyncing}
+            onClick={() => void syncAssistantRuns()}
+          >
+            <RefreshCw className={isSyncing ? "size-4 animate-spin" : "size-4"} aria-hidden="true" />
+          </Button>
+        }
       />
 
       <SegmentedTabs
@@ -56,10 +94,25 @@ export function AuditPage() {
         onChange={(value) => setFilter(value as AuditFilter)}
       />
 
+      {isClient && syncError ? <InfoNote tone="warning">{syncError}</InfoNote> : null}
+
+      {isClient && (isSyncing || lastSyncedAt) ? (
+        <div className="flex items-center gap-2 px-1 text-[12px] text-muted-foreground">
+          {isSyncing ? (
+            <>
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              <span>Проверяем новые записи…</span>
+            </>
+          ) : lastSyncedAt ? (
+            <span>Обновлено {formatDateTime(lastSyncedAt)}</span>
+          ) : null}
+        </div>
+      ) : null}
+
       {filteredEvents.length === 0 ? (
         <EmptyState
           icon={<ScrollText />}
-          title="Событий пока нет"
+          title={isSyncing ? "Загружаем события…" : "Событий пока нет"}
           description="Здесь появятся действия ассистента и ваши подтверждения."
         />
       ) : (
@@ -100,7 +153,9 @@ export function AuditPage() {
                         ? "success"
                         : event.outcome === "ERROR"
                           ? "destructive"
-                          : "neutral"
+                          : event.outcome === "PROCESSING"
+                            ? "primary"
+                            : "neutral"
                     }
                   >
                     {AUDIT_OUTCOME_LABELS[event.outcome]}

@@ -4,6 +4,7 @@ export type Assistant = {
   name: string;
   promptVersion: string;
   tools: { name: string; description: string }[];
+  contextTtlMinutes: number;
   createdAt: Date;
   updatedAt: Date;
 };

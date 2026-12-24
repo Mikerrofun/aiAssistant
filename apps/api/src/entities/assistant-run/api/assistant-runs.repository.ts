@@ -5,6 +5,7 @@ import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant
 import type { LlmEdit } from "@/features/assistant/voice-input/validation-run/llm-run/types";
 import type {
   AssistantRun,
+  AssistantRunHistoryItem,
   AssistantRunSource,
   AssistantRunStage,
   DoneRunSummary,
@@ -129,5 +130,22 @@ export const assistantRunsRepository = {
 
     if (!row || typeof row.text !== "string") return null;
     return { id: row.id, text: row.text, createdAt: row.createdAt };
+  },
+
+  async listHistory(assistantId: string, limit: number): Promise<AssistantRunHistoryItem[]> {
+    return getDb()
+      .select({
+        id: assistantRuns.id,
+        source: assistantRuns.source,
+        stage: assistantRuns.stage,
+        status: assistantRuns.status,
+        text: assistantRuns.textAfter,
+        error: assistantRuns.error,
+        createdAt: assistantRuns.createdAt,
+      })
+      .from(assistantRuns)
+      .where(eq(assistantRuns.assistantId, assistantId))
+      .orderBy(desc(assistantRuns.createdAt), desc(assistantRuns.id))
+      .limit(limit);
   },
 };
