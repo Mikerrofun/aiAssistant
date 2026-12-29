@@ -16,6 +16,14 @@ import {
 
 export const assistantRunStatusEnum = pgEnum("assistant_run_status", ["PROCESSING", "DONE", "FAILED"]);
 export const assistantContextStatusEnum = pgEnum("assistant_context_status", ["IN_CONTEXT", "ARCHIVED"]);
+export const assistantContextRoleEnum = pgEnum("assistant_context_role", ["USER", "ASSISTANT"]);
+export const pendingActionStatusEnum = pgEnum("pending_action_status", [
+  "NEEDS_CLARIFICATION",
+  "PENDING",
+  "APPLIED",
+  "CANCELLED",
+  "EXPIRED",
+]);
 
 export type AssistantTool = { name: string; description: string };
 
@@ -63,6 +71,35 @@ export const assistantRuns = pgTable(
   ],
 );
 
+export const pendingActions = pgTable(
+  "pending_actions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    assistantId: uuid("assistant_id")
+      .notNull()
+      .references(() => assistants.id, { onDelete: "restrict" }),
+    runId: uuid("run_id").references(() => assistantRuns.id, { onDelete: "set null" }),
+    actionType: text("action_type").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    status: pendingActionStatusEnum("status").notNull().default("PENDING"),
+    candidates: jsonb("candidates").$type<unknown[]>().notNull().default(sql`'[]'::jsonb`),
+    clarificationQuestion: text("clarification_question"),
+    resultEntityId: uuid("result_entity_id"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("pending_actions_assistant_status_created_idx").on(
+      table.assistantId,
+      table.status,
+      table.createdAt.desc(),
+    ),
+    index("pending_actions_expires_at_idx").on(table.expiresAt),
+  ],
+);
+
 export const assistantContext = pgTable(
   "assistant_context",
   {
@@ -71,18 +108,25 @@ export const assistantContext = pgTable(
       .notNull()
       .references(() => assistants.id, { onDelete: "cascade" }),
     runId: uuid("run_id").references(() => assistantRuns.id, { onDelete: "set null" }),
+    role: assistantContextRoleEnum("role").notNull().default("USER"),
+    pendingActionId: uuid("pending_action_id").references(() => pendingActions.id, {
+      onDelete: "set null",
+    }),
+    metadata: jsonb("metadata").$type<Record<string, unknown> | null>(),
     text: text("text").notNull(),
     status: assistantContextStatusEnum("status").notNull().default("IN_CONTEXT"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("assistant_context_window_idx").on(table.assistantId, table.status, table.createdAt.desc()),
+    index("assistant_context_pending_action_idx").on(table.pendingActionId),
     uniqueIndex("assistant_context_run_unique_idx")
-      .on(table.runId)
+      .on(table.runId, table.role)
       .where(sql`${table.runId} IS NOT NULL`),
   ],
 );
 
 export type AssistantRow = typeof assistants.$inferSelect;
 export type AssistantRunRow = typeof assistantRuns.$inferSelect;
+export type PendingActionRow = typeof pendingActions.$inferSelect;
 export type AssistantContextRow = typeof assistantContext.$inferSelect;

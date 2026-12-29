@@ -29,6 +29,20 @@
       "when": 1798101524659,
       "tag": "0003_add_assistant_context_ttl",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798581000000,
+      "tag": "0004_sync_core_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798590000000,
+      "tag": "0005_agent_search_and_context_sync",
+      "breakpoints": true
     }
   ]
 }
