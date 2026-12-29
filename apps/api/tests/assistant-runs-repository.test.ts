@@ -99,7 +99,7 @@ describe("assistantRunsRepository contracts", () => {
     });
   });
 
-  it("updates stage saving with validation fields and accumulated costs", async () => {
+  it("updates stage routing with validation fields and accumulated costs", async () => {
     const costs = { speechToText: 0.0001, validationRun: 0.0002 };
 
     await assistantRunsRepository.updateAfterValidation("run-1", {
@@ -112,12 +112,26 @@ describe("assistantRunsRepository contracts", () => {
     });
 
     expect(h.state.updateSet).toEqual({
-      stage: "saving",
+      stage: "routing",
       textAfter: "привет земля",
       llmDiff: [{ input: "мир", replace: "земля" }],
       promptVersion: "2",
       contentHash: "hash",
       pipelineStats: { validationRun: ["llm_partial_edits"] },
+      costs,
+    });
+  });
+
+  it("updates stage and accumulated costs via updateStageAndCosts", async () => {
+    const costs = { speechToText: 0.0001, validationRun: 0.0002, commandRouter: 0.0003 };
+
+    await assistantRunsRepository.updateStageAndCosts("run-1", {
+      stage: "proposing",
+      costs,
+    });
+
+    expect(h.state.updateSet).toEqual({
+      stage: "proposing",
       costs,
     });
   });

@@ -3,6 +3,8 @@ import {
   computeNextPromptVersion,
   extractPromptFromMarkdown,
   formatPromptUpsertLog,
+  loadAgentTaskCreatePrompt,
+  loadAssistantRouterPrompt,
   loadVoiceValidationPrompt,
   normalizePromptText,
 } from "@/shared/db/seed";
@@ -35,6 +37,16 @@ describe("prompt seed helpers", () => {
     expect(prompt).toContain("Strict Fix / Hard Stop");
     expect(prompt).toContain("Обязательный чеклист прохода");
     expect(prompt).toContain('"edits"');
+  });
+
+  it("loads AssistantRouter.md and AgentTaskCreate.md prompts", () => {
+    const routerPrompt = loadAssistantRouterPrompt();
+    expect(routerPrompt).toContain('"task.create"');
+    expect(routerPrompt).toContain('"projectCandidates"');
+
+    const taskCreatePrompt = loadAgentTaskCreatePrompt();
+    expect(taskCreatePrompt).toContain('"dueDate"');
+    expect(taskCreatePrompt).toContain('"dueTime"');
   });
 
   it("formats seed logs for created, unchanged and updated actions", () => {

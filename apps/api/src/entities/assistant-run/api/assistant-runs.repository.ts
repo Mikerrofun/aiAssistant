@@ -32,6 +32,12 @@ export type UpdateAfterValidationInput = {
   costs: AssistantCostBreakdown;
 };
 
+export type UpdateStageAndCostsInput = {
+  stage: AssistantRunStage;
+  costs: AssistantCostBreakdown;
+  pipelineStats?: PipelineStats | null;
+};
+
 export const assistantRunsRepository = {
   async createProcessing(input: CreateProcessingRunInput): Promise<AssistantRun> {
     const [row] = await getDb()
@@ -68,13 +74,29 @@ export const assistantRunsRepository = {
     const updated = await getDb()
       .update(assistantRuns)
       .set({
-        stage: "saving",
+        stage: "routing",
         textAfter: input.textAfter,
         llmDiff: input.llmDiff,
         promptVersion: input.promptVersion,
         contentHash: input.contentHash,
         pipelineStats: input.pipelineStats,
         costs: input.costs,
+      })
+      .where(and(eq(assistantRuns.id, id), eq(assistantRuns.status, "PROCESSING")))
+      .returning({ id: assistantRuns.id });
+
+    if (updated.length === 0) {
+      throw new Error("run_not_processing");
+    }
+  },
+
+  async updateStageAndCosts(id: string, input: UpdateStageAndCostsInput): Promise<void> {
+    const updated = await getDb()
+      .update(assistantRuns)
+      .set({
+        stage: input.stage,
+        costs: input.costs,
+        ...(input.pipelineStats !== undefined ? { pipelineStats: input.pipelineStats } : {}),
       })
       .where(and(eq(assistantRuns.id, id), eq(assistantRuns.status, "PROCESSING")))
       .returning({ id: assistantRuns.id });

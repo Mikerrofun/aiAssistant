@@ -11,6 +11,8 @@ const MAX_DETAIL_LENGTH = 240;
 const STAGE_LABELS: Record<AssistantRunStage, string> = {
   stt: "Распознавание речи",
   validation: "Проверка текста",
+  routing: "Определение проекта и действия",
+  proposing: "Подготовка задачи",
   saving: "Сохранение результата",
   done: "Завершено",
 };
@@ -21,6 +23,8 @@ const ERROR_LABELS: Record<string, string> = {
   empty_text: "Пустой текст после обработки",
   save_failed: "Не удалось сохранить результат",
   pipeline_failed: "Сбой обработки запуска",
+  command_failed: "Не удалось разобрать команду",
+  command_config_error: "Сервис команд не настроен",
   prompt_not_configured: "Промпт обработки не настроен",
 };
 

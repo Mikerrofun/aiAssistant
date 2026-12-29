@@ -2,7 +2,7 @@
 
 **Статус:** план реализации для отдельного агента/разработчика, не реализовано.  
 **Область:** минимальный вертикальный срез оркестрации внутри `AssistantRun` — классификация запроса, определение проекта, поиск похожих задач и подготовка черновика `pending_action` для создания одной задачи (`task.create`).  
-**База данных:** вся целевая схема (17 таблиц, `pending_actions`, расширенный `assistant_context`, `projects.profile`, `tasks.date_approximate`, `search_embeddings`, расширения `vector` и `pg_trgm`, FTS/trgm GIN-индексы) **уже синхронизирована с БД и Drizzle-схемой**. Дополнительные SQL-миграции в рамках этой задачи не требуются.
+**База данных:** вся целевая схема (17 таблиц, `pending_actions`, расширенный `assistant_context`, `projects.profile`, `tasks.date_approximate`, `search_embeddings`, расширения `vector` и `pg_trgm`, FTS/trgm GIN-индексы) **уже синхронизирована с БД и Drizzle-схемой**, а 5 тестовых проектов верхнего уровня из `ProjectsLittleData.md` с заполненным `profile` уже созданы в `projects`. Дополнительные SQL-миграции в рамках этой задачи не требуются.
 
 ---
 
@@ -78,15 +78,13 @@
      - `MISTRAL_FLASH` (опциональный резерв): `provider: { order: ["mistral/contributor", "mistral/zdr"], allow_fallbacks: false }`;
      - `MISTRAL_NANO` в цепочку **не включать**.
    - **Что не определено в коде:** точные строковые идентификаторы моделей (`model.id` в API провайдера) для `DS_1214`, `DS_1017`, `GLM`, `MISTRAL_FLASH` и через какой провайдер из `MODEL_PROVIDERS` они вызываются (`openrouter`, `claudehub` или новый провайдер с отдельным `BASE_URL`/`API_KEY`). Сейчас в `registry.ts` есть только `deepseek-v4.1-flash-1017`, `Qwen-3.8-Max`, `kimi-k3.1-pro` на `claudehub`.
-2. **Наличие 5 проектов с заполненным `profile` в живой БД:**
-   - В `apps/api/src/shared/db/seed.ts` таблица `projects` сейчас не сидируется. Перед e2e-проверкой нужно подтвердить, заведены ли уже в БД 5 проектов из `ProjectsLittleData.md` с непустым полем `profile`, или нужно добавить их идемпотентный сид.
-3. **Влияние отсутствующей даты (`dueDate: null`) на статус карточки в v1:**
+2. **Влияние отсутствующей даты (`dueDate: null`) на статус карточки в v1:**
    - Поскольку полный цикл уточнений в v1 не реализуется, а `tasks.due_date` в БД nullable (в отличие от `tasks.project_id NOT NULL`), нужно подтвердить правило для `validateTaskDraft()`:
      - Вариант A (рекомендуемый для v1): `NEEDS_CLARIFICATION` ставится при отсутствии `title` или `projectId`; если нет только `dueDate`, статус остаётся `PENDING`, а `"dueDate"` всё равно добавляется в `missingFields` как подсказка для карточки.
      - Вариант B: отсутствие `dueDate` также переводит карточку в `NEEDS_CLARIFICATION`.
-4. **Чтение `pending_actions` на фронте:**
+3. **Чтение `pending_actions` на фронте:**
    - В `apps/api/src/app/routes/` сейчас нет роутов для `pending_actions`. По договорённости фронт забирает `pending_action` из БД после `DONE`. Уточнить, нужен ли в этом срезе минимальный read-only endpoint (например, `GET /api/pending-actions?runId=...`) или чтение делает отдельный слой/разработчик.
-5. **Источник таймзоны для календаря:**
+4. **Источник таймзоны для календаря:**
    - По умолчанию используется `Europe/Moscow`. Уточнить, достаточно ли константы `Europe/Moscow` в v1 или нужно читать `user_settings.timezone` из БД (с fallback на `Europe/Moscow`).
 
 ---
@@ -170,7 +168,7 @@
   - Проверяет `projectId` по списку активных проектов (несуществующий → `null`).
   - Нормализует `title` (trim; пустая строка → `null`).
   - Формирует `missingFields`: список отсутствующих полей (минимум `"title"`, `"projectId"`, и при отсутствии даты — `"dueDate"`).
-  - Вычисляет итоговый `status` черновика: `NEEDS_CLARIFICATION` или `PENDING` (см. раздел 2, п. 3 — по умолчанию `NEEDS_CLARIFICATION` при отсутствии `title` или `projectId`).
+  - Вычисляет итоговый `status` черновика: `NEEDS_CLARIFICATION` или `PENDING` (см. раздел 2, п. 2 — по умолчанию `NEEDS_CLARIFICATION` при отсутствии `title` или `projectId`).
   - Сверяет найденные Retrieval-задачи с извлечённой `dueDate`:
     - оставляет топ-3 совпадения выше порога сходства (усиленный приоритет/пометка `sameOrNearDate: true`, если `dueDate` совпадает или находится в пределах `±2` дней);
     - формирует мягкие неблокирующие `warnings` (текст предупреждения + ссылки на похожие задачи).

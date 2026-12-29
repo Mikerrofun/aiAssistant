@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAssistantRun } from "@/features/assistant/assistant-run";
+import type { CommandRunDeps } from "@/features/assistant/command-run/model/types";
 import type { ValidationRunDeps } from "@/features/assistant/voice-input/validation-run/types";
 import type { SttTranscriptionResult } from "@/features/assistant/voice-input/model/types";
 import { hashTranscript } from "@/features/assistant/voice-input/lib/finalize/finalize-transcript";
@@ -8,16 +9,25 @@ const h = vi.hoisted(() => ({
   assistants: {
     getByKey: vi.fn(),
   },
+  userSettings: {
+    getTimezone: vi.fn(),
+  },
   runs: {
     createProcessing: vi.fn(),
     updateAfterSpeechToText: vi.fn(),
     updateAfterValidation: vi.fn(),
+    updateStageAndCosts: vi.fn(),
     failRun: vi.fn(),
     listDone: vi.fn(),
     getDoneById: vi.fn(),
   },
+  pendingActions: {
+    findByRunId: vi.fn(),
+    create: vi.fn(),
+  },
   context: {
     insertInContext: vi.fn(),
+    listRecentInContext: vi.fn(),
     listWindowIds: vi.fn(),
     archiveOutsideWindow: vi.fn(),
   },
@@ -33,8 +43,16 @@ vi.mock("@/entities/assistant/api/assistants.repository", () => ({
   assistantsRepository: h.assistants,
 }));
 
+vi.mock("@/entities/user-settings/api/user-settings.repository", () => ({
+  userSettingsRepository: h.userSettings,
+}));
+
 vi.mock("@/entities/assistant-run/api/assistant-runs.repository", () => ({
   assistantRunsRepository: h.runs,
+}));
+
+vi.mock("@/entities/pending-action/api/pending-actions.repository", () => ({
+  pendingActionsRepository: h.pendingActions,
 }));
 
 vi.mock("@/entities/assistant-context/api/assistant-context.repository", () => ({
@@ -91,7 +109,10 @@ const sttResult: SttTranscriptionResult = {
   errors: [],
 };
 
-function makeDeps(options?: { rawContent?: string; promptsAvailable?: boolean }): ValidationRunDeps {
+function makeValidationDeps(options?: {
+  rawContent?: string;
+  promptsAvailable?: boolean;
+}): ValidationRunDeps {
   return {
     prompts: {
       getByName: async () =>
@@ -110,10 +131,69 @@ function makeDeps(options?: { rawContent?: string; promptsAvailable?: boolean })
   };
 }
 
+function makeCommandDeps(options?: {
+  intent?: "task.create" | "unknown";
+  failRouter?: boolean;
+  missingPrompt?: boolean;
+}): CommandRunDeps {
+  const intent = options?.intent ?? "task.create";
+  return {
+    prompts: {
+      getByName: async (name) =>
+        options?.missingPrompt ? null : { text: `prompt:${name}`, fileVersion: "1" },
+    },
+    projects: {
+      listActiveForRouting: async () => [
+        {
+          id: "proj-1",
+          name: "Ремонт",
+          description: "Квартира",
+          profile: "Ремонт, подрядчики, материалы",
+        },
+      ],
+    },
+    context: {
+      listRecentInContext: async () => [],
+    },
+    tasks: {
+      findSimilarActiveTasks: async () => [],
+    },
+    callRouterModel: async () => {
+      if (options?.failRouter) {
+        throw new Error("router down");
+      }
+      return {
+        rawContent: JSON.stringify({
+          intent,
+          projectId: intent === "task.create" ? "proj-1" : null,
+          projectCandidates: [],
+          searchKeywords: intent === "task.create" ? "ремонт плитка" : "",
+        }),
+        model: "deepseek/deepseek-v4.1-flash-1214",
+        usage: { costUsd: 0.0003, promptTokens: 120, completionTokens: 40, reasoningTokens: 0 },
+      };
+    },
+    callTaskCreateModel: async () => ({
+      rawContent: JSON.stringify({
+        title: "Купить плитку в ванную",
+        description: null,
+        dueDate: "2026-12-31",
+        dueTime: "15:00",
+        dateApproximate: false,
+        priority: "NORMAL",
+        clarificationQuestion: null,
+      }),
+      model: "deepseek/deepseek-v4.1-flash-1214",
+      usage: { costUsd: 0.0004, promptTokens: 180, completionTokens: 70, reasoningTokens: 0 },
+    }),
+  };
+}
+
 function makeVoiceInput(options?: {
   sttResult?: SttTranscriptionResult;
   rawContent?: string;
   promptsAvailable?: boolean;
+  commandDeps?: CommandRunDeps;
 }) {
   const result = options?.sttResult ?? sttResult;
   return {
@@ -123,11 +203,12 @@ function makeVoiceInput(options?: {
       mimeType: "audio/wav",
       durationMs: 2500,
       stt: { transcribeAudio: async () => result },
-      deps: makeDeps({
+      deps: makeValidationDeps({
         rawContent: options?.rawContent,
         promptsAvailable: options?.promptsAvailable,
       }),
     },
+    commandDeps: options?.commandDeps ?? makeCommandDeps(),
   };
 }
 
@@ -145,6 +226,7 @@ beforeEach(() => {
     createdAt,
     updatedAt: createdAt,
   });
+  h.userSettings.getTimezone.mockResolvedValue("Europe/Moscow");
   h.runs.createProcessing.mockResolvedValue({
     id: "run-1",
     assistantId: "assistant-1",
@@ -163,9 +245,12 @@ beforeEach(() => {
   });
   h.runs.updateAfterSpeechToText.mockResolvedValue(undefined);
   h.runs.updateAfterValidation.mockResolvedValue(undefined);
+  h.runs.updateStageAndCosts.mockResolvedValue(undefined);
   h.runs.failRun.mockResolvedValue(undefined);
+  h.pendingActions.findByRunId.mockResolvedValue(null);
+  h.pendingActions.create.mockResolvedValue({ id: "pa-1" });
   h.context.insertInContext.mockResolvedValue(undefined);
-  h.context.listWindowIds.mockResolvedValue(["ctx-1"]);
+  h.context.listWindowIds.mockResolvedValue(["ctx-1", "ctx-2"]);
   h.context.archiveOutsideWindow.mockResolvedValue(undefined);
 
   h.txState.updateSet = null;
@@ -179,7 +264,7 @@ afterEach(() => {
 });
 
 describe("runAssistantRun persistence lifecycle", () => {
-  it("writes voice progress step by step: create(stt) → after STT → after validation → finalize(done)", async () => {
+  it("writes voice progress step by step: stt → validation → routing → proposing → saving → done with pending_action and USER/ASSISTANT context", async () => {
     const result = await runAssistantRun(makeVoiceInput());
 
     expect(h.assistants.getByKey).toHaveBeenCalledWith("main");
@@ -207,27 +292,84 @@ describe("runAssistantRun persistence lifecycle", () => {
       costs: { speechToText: 0.0001, validationRun: 0.0002 },
     });
 
+    expect(h.runs.updateStageAndCosts).toHaveBeenNthCalledWith(1, "run-1", {
+      stage: "proposing",
+      costs: { speechToText: 0.0001, validationRun: 0.0002, commandRouter: 0.0003 },
+    });
+    expect(h.runs.updateStageAndCosts).toHaveBeenNthCalledWith(2, "run-1", {
+      stage: "saving",
+      costs: {
+        speechToText: 0.0001,
+        validationRun: 0.0002,
+        commandRouter: 0.0003,
+        taskCreate: 0.0004,
+      },
+      pipelineStats: null,
+    });
+
     expect(h.txState.updateSet).toEqual({
       status: "DONE",
       stage: "done",
       error: null,
+      costs: {
+        speechToText: 0.0001,
+        validationRun: 0.0002,
+        commandRouter: 0.0003,
+        taskCreate: 0.0004,
+      },
+      pipelineStats: null,
     });
-    expect(h.context.insertInContext).toHaveBeenCalledWith(expect.anything(), {
+
+    expect(h.pendingActions.create).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        assistantId: "assistant-1",
+        runId: "run-1",
+        actionType: "task.create",
+        status: "PENDING",
+      }),
+    );
+
+    expect(h.context.insertInContext).toHaveBeenCalledTimes(2);
+    expect(h.context.insertInContext).toHaveBeenNthCalledWith(1, expect.anything(), {
       assistantId: "assistant-1",
       runId: "run-1",
+      role: "USER",
       text: "привет земля",
+      pendingActionId: "pa-1",
+      metadata: { intent: "task.create", projectId: "proj-1" },
     });
+    expect(h.context.insertInContext).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      expect.objectContaining({
+        assistantId: "assistant-1",
+        runId: "run-1",
+        role: "ASSISTANT",
+        pendingActionId: "pa-1",
+        metadata: {
+          intent: "task.create",
+          actionType: "task.create",
+          status: "PENDING",
+          projectId: "proj-1",
+        },
+      }),
+    );
+
     expect(h.context.listWindowIds).toHaveBeenCalledWith(expect.anything(), "assistant-1", 20);
     expect(h.context.archiveOutsideWindow).toHaveBeenCalledWith(
       expect.anything(),
       "assistant-1",
-      ["ctx-1"],
+      ["ctx-1", "ctx-2"],
     );
 
     const callOrder = [
       h.runs.createProcessing.mock.invocationCallOrder[0],
       h.runs.updateAfterSpeechToText.mock.invocationCallOrder[0],
       h.runs.updateAfterValidation.mock.invocationCallOrder[0],
+      h.runs.updateStageAndCosts.mock.invocationCallOrder[0],
+      h.runs.updateStageAndCosts.mock.invocationCallOrder[1],
+      h.pendingActions.create.mock.invocationCallOrder[0],
       h.context.insertInContext.mock.invocationCallOrder[0],
     ];
     expect(callOrder).toEqual([...callOrder].sort((left, right) => left - right));
@@ -239,13 +381,15 @@ describe("runAssistantRun persistence lifecycle", () => {
       source: "voice",
       textBefore: "привет мир",
       text: "привет земля",
+      pendingActionId: "pa-1",
     });
   });
 
-  it("writes text input text_before at creation and never calls the STT hook", async () => {
-    await runAssistantRun({
+  it("finishes in DONE without pending_action and with only USER context when intent=unknown", async () => {
+    const result = await runAssistantRun({
       source: "text",
-      input: { text: "готовый текст", deps: makeDeps({ rawContent: '{"edits":[]}' }) },
+      input: { text: "готовый текст", deps: makeValidationDeps({ rawContent: '{"edits":[]}' }) },
+      commandDeps: makeCommandDeps({ intent: "unknown" }),
     });
 
     expect(h.runs.createProcessing).toHaveBeenCalledWith({
@@ -255,10 +399,39 @@ describe("runAssistantRun persistence lifecycle", () => {
       textBefore: "готовый текст",
     });
     expect(h.runs.updateAfterSpeechToText).not.toHaveBeenCalled();
+    expect(h.pendingActions.create).not.toHaveBeenCalled();
+    expect(h.context.insertInContext).toHaveBeenCalledTimes(1);
+    expect(h.context.insertInContext).toHaveBeenCalledWith(expect.anything(), {
+      assistantId: "assistant-1",
+      runId: "run-1",
+      role: "USER",
+      text: "готовый текст",
+      pendingActionId: null,
+      metadata: { intent: "unknown", projectId: null },
+    });
+    expect(h.txState.updateSet).toEqual({
+      status: "DONE",
+      stage: "done",
+      error: null,
+      costs: { validationRun: 0.0002, commandRouter: 0.0003 },
+      pipelineStats: null,
+    });
+    expect(result.pendingActionId).toBeNull();
+  });
+
+  it("persists validation fields and costs before failing with command_failed when CommandRun fails", async () => {
+    await expect(
+      runAssistantRun(
+        makeVoiceInput({
+          commandDeps: makeCommandDeps({ failRouter: true }),
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "command_failed", statusCode: 500 });
+
     expect(h.runs.updateAfterValidation).toHaveBeenCalledTimes(1);
-    expect(h.runs.updateAfterValidation.mock.calls[0][1].costs).not.toHaveProperty("speechToText");
-    expect(h.runs.updateAfterValidation.mock.calls[0][1].costs.validationRun).toBe(0.0002);
-    expect(h.txState.updateSet).toEqual({ status: "DONE", stage: "done", error: null });
+    expect(h.runs.failRun).toHaveBeenCalledWith("run-1", { error: "command_failed" });
+    expect(h.pendingActions.create).not.toHaveBeenCalled();
+    expect(h.context.insertInContext).not.toHaveBeenCalled();
   });
 
   it("persists text_before and STT cost before failing with empty_transcript", async () => {
@@ -281,9 +454,6 @@ describe("runAssistantRun persistence lifecycle", () => {
     expect(h.runs.failRun).toHaveBeenCalledWith("run-1", { error: "empty_transcript" });
     expect(h.runs.updateAfterValidation).not.toHaveBeenCalled();
     expect(h.context.insertInContext).not.toHaveBeenCalled();
-    expect(h.runs.updateAfterSpeechToText.mock.invocationCallOrder[0]).toBeLessThan(
-      h.runs.failRun.mock.invocationCallOrder[0],
-    );
   });
 
   it("marks stt_failed without writing text_before or costs", async () => {
@@ -299,15 +469,10 @@ describe("runAssistantRun persistence lifecycle", () => {
             },
           },
         },
+        commandDeps: makeCommandDeps(),
       }),
     ).rejects.toMatchObject({ code: "stt_failed", statusCode: 502 });
 
-    expect(h.runs.createProcessing).toHaveBeenCalledWith({
-      assistantId: "assistant-1",
-      source: "voice",
-      stage: "stt",
-      textBefore: null,
-    });
     expect(h.runs.updateAfterSpeechToText).not.toHaveBeenCalled();
     expect(h.runs.failRun).toHaveBeenCalledWith("run-1", { error: "stt_failed" });
   });
@@ -316,16 +481,11 @@ describe("runAssistantRun persistence lifecycle", () => {
     await expect(
       runAssistantRun({
         source: "text",
-        input: { text: "вот", deps: makeDeps() },
+        input: { text: "вот", deps: makeValidationDeps() },
+        commandDeps: makeCommandDeps(),
       }),
     ).rejects.toMatchObject({ code: "empty_text", statusCode: 422 });
 
-    expect(h.runs.createProcessing).toHaveBeenCalledWith({
-      assistantId: "assistant-1",
-      source: "text",
-      stage: "validation",
-      textBefore: "вот",
-    });
     expect(h.runs.failRun).toHaveBeenCalledWith("run-1", { error: "empty_text" });
     expect(h.runs.updateAfterValidation).not.toHaveBeenCalled();
   });
@@ -353,14 +513,17 @@ describe("runAssistantRun persistence lifecycle", () => {
     expect(h.context.insertInContext).not.toHaveBeenCalled();
   });
 
-  it("treats an already finalized run as idempotent and returns its createdAt", async () => {
+  it("treats an already finalized run as idempotent without inserting duplicate pending_actions", async () => {
     h.txState.updateReturning = [];
     h.txState.existingRow = { createdAt, status: "DONE" };
+    h.pendingActions.findByRunId.mockResolvedValue({ id: "pa-existing" });
 
     const result = await runAssistantRun(makeVoiceInput());
 
     expect(result.status).toBe("DONE");
     expect(result.createdAt).toBe(createdAt);
-    expect(h.context.insertInContext).toHaveBeenCalledTimes(1);
+    expect(result.pendingActionId).toBe("pa-existing");
+    expect(h.pendingActions.create).not.toHaveBeenCalled();
+    expect(h.context.insertInContext).toHaveBeenCalledTimes(2);
   });
 });

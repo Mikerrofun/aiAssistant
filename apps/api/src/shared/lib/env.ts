@@ -5,6 +5,7 @@ import {
   type ModelDefinition,
   type ModelProviderId,
 } from "@/features/assistant/models/registry";
+import type { ProviderRoutingPreference } from "@/features/assistant/models/types";
 import { ConfigError } from "./errors";
 
 function requireProviderBaseUrl(providerId: ModelProviderId): string {
@@ -78,11 +79,22 @@ export type LlmConfig = {
   maxEdits: number;
   maxEditLength: number;
   costPerMillionTokensUsd: number;
-  reasoningEffort: "minimal" | "low" | "medium" | "high";
+  reasoningEffort: "minimal" | "low" | "medium" | "high" | null;
   jsonMode: string | null;
+  providerRouting?: ProviderRoutingPreference;
 };
 
-export function getLlmConfigForModel(model: ModelDefinition): LlmConfig {
+export type LlmConfigOverrides = Partial<
+  Pick<
+    LlmConfig,
+    "temperature" | "maxTokens" | "ttftTimeoutMs" | "idleTimeoutMs" | "reasoningEffort" | "jsonMode"
+  >
+>;
+
+export function getLlmConfigForModel(
+  model: ModelDefinition,
+  overrides?: LlmConfigOverrides,
+): LlmConfig {
   const jsonMode = process.env.LLM_JSON_MODE?.trim();
   const requestedEffort = process.env.LLM_REASONING_EFFORT?.trim();
   const reasoningEfforts = ["minimal", "low", "medium", "high"] as const;
@@ -90,7 +102,7 @@ export function getLlmConfigForModel(model: ModelDefinition): LlmConfig {
     ? (requestedEffort as (typeof reasoningEfforts)[number])
     : "medium";
 
-  return {
+  const baseConfig: LlmConfig = {
     baseUrl: requireProviderBaseUrl(model.providerId),
     apiKey: requireEnv(MODEL_PROVIDERS[model.providerId].apiKeyEnv),
     model: model.id,
@@ -104,6 +116,19 @@ export function getLlmConfigForModel(model: ModelDefinition): LlmConfig {
     costPerMillionTokensUsd: Math.max(0, optionalNumber("LLM_COST_PER_MILLION_TOKENS_USD", 0.4)),
     reasoningEffort,
     jsonMode: jsonMode === "" || jsonMode === "none" ? null : jsonMode || "json_object",
+    ...(model.providerRouting ? { providerRouting: model.providerRouting } : {}),
+  };
+
+  if (!overrides) return baseConfig;
+
+  return {
+    ...baseConfig,
+    ...(overrides.temperature !== undefined ? { temperature: overrides.temperature } : {}),
+    ...(overrides.maxTokens !== undefined ? { maxTokens: overrides.maxTokens } : {}),
+    ...(overrides.ttftTimeoutMs !== undefined ? { ttftTimeoutMs: overrides.ttftTimeoutMs } : {}),
+    ...(overrides.idleTimeoutMs !== undefined ? { idleTimeoutMs: overrides.idleTimeoutMs } : {}),
+    ...(overrides.reasoningEffort !== undefined ? { reasoningEffort: overrides.reasoningEffort } : {}),
+    ...(overrides.jsonMode !== undefined ? { jsonMode: overrides.jsonMode } : {}),
   };
 }
 

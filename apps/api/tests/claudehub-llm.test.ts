@@ -10,6 +10,7 @@ import {
   chatCompletion,
   chatCompletionWithFallback,
   claudeHubLlm,
+  hasStreamRepetitionLoop,
   type ChatCompletionResult,
   type LlmCompletionFn,
 } from "@/integrations/llm/openai-compatible-llm";
@@ -102,14 +103,72 @@ describe("ClaudeHub SSE transport", () => {
     });
   });
 
-  it("keeps OpenRouter dedicated to Whisper transcription and reads provider URLs from env", () => {
+  it("routes Whisper and CommandRun models via OpenRouter and keeps transcriptStep on ClaudeHub", () => {
     expect(MODEL_PROVIDERS.openrouter.defaultApiBaseUrl).toBe("https://openrouter.ai/api/v1");
     expect(MODEL_CATALOG["openai/whisper-large-v3"].providerId).toBe("openrouter");
     expect(MODEL_CATALOG["deepseek-v4.1-flash-1017"].providerId).toBe("claudehub");
+    expect(MODEL_CATALOG["deepseek/deepseek-v4.1-flash-1214"].providerId).toBe("openrouter");
+    expect(MODEL_CATALOG["deepseek/deepseek-v4.1-flash-1017"].providerId).toBe("openrouter");
+    expect(MODEL_CATALOG["z-ai/glm-5.3-flash"].providerId).toBe("openrouter");
     expect(MODEL_CATALOG).not.toHaveProperty("deepseek-v4.1-flash");
 
     vi.stubEnv("CLAUDEHUB_BASE_URL", "https://claudehub.test/v1/");
     expect(resolveProviderBaseUrl("claudehub")).toBe("https://claudehub.test/v1");
+  });
+
+  it("includes provider routing preferences in request body when providerRouting is configured", async () => {
+    const stream = [
+      'data: {"model":"deepseek/deepseek-v4.1-flash-1214","choices":[{"delta":{"content":"{\\"intent\\":\\"unknown\\"}"}}]}\n\n',
+      "data: [DONE]\n\n",
+    ].join("");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(stream, { headers: { "Content-Type": "text/event-stream" } }),
+    );
+
+    await chatCompletion({
+      messages: [{ role: "user", content: "test" }],
+      config: {
+        ...config,
+        baseUrl: "https://openrouter.test/v1",
+        model: "deepseek/deepseek-v4.1-flash-1214",
+        reasoningEffort: null,
+        providerRouting: {
+          order: ["anyscale", "modelrun/fp4"],
+          allow_fallbacks: false,
+        },
+      },
+    });
+
+    const parsedBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as Record<string, unknown>;
+    expect(parsedBody.provider).toEqual({
+      order: ["anyscale", "modelrun/fp4"],
+      allow_fallbacks: false,
+    });
+    expect(parsedBody).not.toHaveProperty("reasoning_effort");
+  });
+
+  it("detects stream repetition loops and fails fast so fallback chain can swap models", async () => {
+    const repeatedChunk = "повторяющийся фрагмент текста ";
+    expect(hasStreamRepetitionLoop(repeatedChunk.repeat(6))).toBe(true);
+    expect(hasStreamRepetitionLoop('{"intent":"task.create","projectId":null}')).toBe(false);
+
+    const loopedStream = [
+      ...Array.from({ length: 7 }, () =>
+        `data: {"choices":[{"delta":{"content":${JSON.stringify(repeatedChunk)}}}]}\n\n`,
+      ),
+      "data: [DONE]\n\n",
+    ].join("");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(loopedStream, { headers: { "Content-Type": "text/event-stream" } }),
+    );
+
+    await expect(
+      chatCompletion({
+        messages: [{ role: "user", content: "test" }],
+        config,
+      }),
+    ).rejects.toMatchObject({ code: "llm_stream_loop", retryable: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -200,6 +259,33 @@ describe("LLM fallback chain", () => {
     expect(primaryAttempts).toBe(3);
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(result.model).toBe("Qwen-3.8-Max");
+    expect(result.fallbackUsed).toBe(true);
+  });
+
+  it("falls back across the CommandRun OpenRouter chain (DS_1214 → DS_1017 → GLM) with provider routing", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "test-openrouter-key");
+    const observed: Array<{ model: string; order?: readonly string[] }> = [];
+    const complete: LlmCompletionFn = async (_messages, cfg) => {
+      observed.push({ model: cfg.model, order: cfg.providerRouting?.order });
+      if (cfg.model !== "z-ai/glm-5.3-flash") {
+        throw new AdapterError("llm_http_error", `${cfg.model} down`, { status: 503 });
+      }
+      return successfulCompletion(cfg.model);
+    };
+
+    const result = await chatCompletionWithFallback(
+      { messages: [{ role: "user", content: "test" }] },
+      complete,
+      BASE_CASES.commandRouter.models,
+      { temperature: 0, jsonMode: "json_object", reasoningEffort: null },
+    );
+
+    expect(observed).toEqual([
+      { model: "deepseek/deepseek-v4.1-flash-1214", order: ["anyscale", "modelrun/fp4"] },
+      { model: "deepseek/deepseek-v4.1-flash-1017", order: ["sail-research", "cohere"] },
+      { model: "z-ai/glm-5.3-flash", order: ["wafer/us", "pareto-inference/nvfp4"] },
+    ]);
+    expect(result.model).toBe("z-ai/glm-5.3-flash");
     expect(result.fallbackUsed).toBe(true);
   });
 

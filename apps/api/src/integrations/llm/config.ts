@@ -1,1 +1,6 @@
-export { getLlmConfig, getLlmConfigForModel, type LlmConfig } from "@/shared/lib/env";
+export {
+  getLlmConfig,
+  getLlmConfigForModel,
+  type LlmConfig,
+  type LlmConfigOverrides,
+} from "@/shared/lib/env";

@@ -12,3 +12,18 @@ export type AssistantContextEntry = {
   status: ContextStatus;
   createdAt: Date;
 };
+
+export type InsertAssistantContextInput = {
+  assistantId: string;
+  runId: string;
+  text: string;
+  role?: ContextRole;
+  pendingActionId?: string | null;
+  metadata?: Record<string, unknown> | null;
+};
+
+export type ListRecentContextOptions = {
+  ttlMinutes: number;
+  limit?: number;
+  now?: Date;
+};
