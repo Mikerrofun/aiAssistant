@@ -18,7 +18,7 @@ export const taskPriorityEnum = pgEnum("task_priority", [
 ]);
 
 export const taskStatusEnum = pgEnum("task_status", [
-  "IN_PROGRESS",
+  "ACCEPTED",
   "COMPLETED",
   "CANCELLED",
 ]);
@@ -60,8 +60,8 @@ export const tasks = pgTable(
       .default("NORMAL"),
 
     status: taskStatusEnum("status")
-      .notNull()
-      .default("IN_PROGRESS"),
+  .notNull()
+  .default("ACCEPTED"),
 
     completedAt: timestamp("completed_at", {
       withTimezone: true,

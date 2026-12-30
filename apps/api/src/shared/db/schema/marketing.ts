@@ -1,3 +1,4 @@
+
 import {
   boolean,
   index,
@@ -15,6 +16,7 @@ export const marketingSourceTypeEnum = pgEnum(
     "TELEGRAM_CHANNEL",
     "WEBSITE",
     "REFERENCE_POST",
+    "MANUAL",
   ],
 );
 
@@ -89,7 +91,7 @@ export const sourceMaterials = pgTable(
 
     title: text("title"),
 
-    url: text("url").notNull().unique(),
+    url: text("url").notNull(),
 
     content: text("content"),
 

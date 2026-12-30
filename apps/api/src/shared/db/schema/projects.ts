@@ -1,3 +1,4 @@
+
 import {
   index,
   pgEnum,
@@ -9,6 +10,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { assistantRuns } from "./assistant";
+import { users } from "./users";
 
 export const projectNoteTypeEnum = pgEnum("project_note_type", [
   "NOTE",
@@ -22,8 +24,15 @@ export const projects = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
 
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+
     name: text("name").notNull(),
     description: text("description"),
+
+    // Дополнительный профиль проекта для контекста ИИ.
+    profile: text("profile"),
 
     isActive: boolean("is_active").notNull().default(true),
 
@@ -42,6 +51,7 @@ export const projects = pgTable(
   (table) => [
     index("projects_active_idx").on(table.isActive),
     index("projects_name_idx").on(table.name),
+    index("projects_user_id_idx").on(table.userId),
   ],
 );
 

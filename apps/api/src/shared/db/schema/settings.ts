@@ -1,39 +1,58 @@
+
 import {
   boolean,
+  integer,
   pgTable,
   time,
   timestamp,
   uuid,
   varchar,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 
-export const userSettings = pgTable("user_settings", {
-  id: uuid("id").primaryKey().defaultRandom(),
+import { users } from "./users";
 
-  timezone: varchar("timezone", {
-    length: 64,
-  }).notNull().default("Europe/Moscow"),
+export const userSettings = pgTable(
+  "user_settings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
 
-  dailySummaryTime: time("daily_summary_time")
-    .notNull()
-    .default("08:00:00"),
+    timezone: varchar("timezone", {
+      length: 64,
+    }).notNull().default("Europe/Moscow"),
 
-  dailySummaryEnabled: boolean("daily_summary_enabled")
-    .notNull()
-    .default(true),
+    dailySummaryTime: time("daily_summary_time")
+      .notNull()
+      .default("08:00:00"),
 
-  notificationsEnabled: boolean("notifications_enabled")
-    .notNull()
-    .default(true),
+    dailySummaryEnabled: boolean("daily_summary_enabled")
+      .notNull()
+      .default(true),
 
-  createdAt: timestamp("created_at", {
-    withTimezone: true,
-  }).notNull().defaultNow(),
+    notificationsEnabled: boolean("notifications_enabled")
+      .notNull()
+      .default(true),
 
-  updatedAt: timestamp("updated_at", {
-    withTimezone: true,
-  }).notNull().defaultNow(),
-});
+    // Время хранения контекста конкретного пользователя.
+    contextTtlMinutes: integer("context_ttl_minutes")
+      .notNull()
+      .default(180),
+
+    createdAt: timestamp("created_at", {
+      withTimezone: true,
+    }).notNull().defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+    }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("user_settings_user_id_unique_idx").on(table.userId),
+  ],
+);
 
 export type UserSettingsRow = typeof userSettings.$inferSelect;
 export type NewUserSettingsRow = typeof userSettings.$inferInsert;

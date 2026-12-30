@@ -1,3 +1,4 @@
+
 import {
   index,
   jsonb,
@@ -16,8 +17,9 @@ import {
 export const pendingActionStatusEnum = pgEnum(
   "pending_action_status",
   [
+    "NEEDS_CLARIFICATION",
     "PENDING",
-    "CONFIRMED",
+    "APPLIED",
     "CANCELLED",
     "EXPIRED",
   ],
@@ -47,13 +49,22 @@ export const pendingActions = pgTable(
       .$type<Record<string, unknown>>()
       .notNull(),
 
+    candidates: jsonb("candidates")
+      .$type<unknown[]>()
+      .notNull()
+      .default([]),
+
+    clarificationQuestion: text("clarification_question"),
+
+    resultEntityId: uuid("result_entity_id"),
+
     status: pendingActionStatusEnum("status")
       .notNull()
       .default("PENDING"),
 
     expiresAt: timestamp("expires_at", {
       withTimezone: true,
-    }),
+    }).notNull(),
 
     resolvedAt: timestamp("resolved_at", {
       withTimezone: true,
@@ -62,16 +73,20 @@ export const pendingActions = pgTable(
     createdAt: timestamp("created_at", {
       withTimezone: true,
     }).notNull().defaultNow(),
+
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+    }).notNull().defaultNow(),
   },
   (table) => [
-    index("pending_actions_status_idx").on(
-      table.status,
-      table.createdAt,
-    ),
+    index("pending_actions_assistant_status_created_idx").on(
+  table.assistantId,
+  table.status,
+  table.createdAt.desc(),
+),
 
-    index("pending_actions_assistant_idx").on(
-      table.assistantId,
-      table.createdAt,
+    index("pending_actions_expires_at_idx").on(
+      table.expiresAt,
     ),
   ],
 );
