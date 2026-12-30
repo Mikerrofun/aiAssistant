@@ -35,6 +35,14 @@ export const VOICE_VALIDATION_PROMPT_PATH = resolve(
   here,
   "../../../../../docs/Prompt/VoiceValidation.md",
 );
+export const ASSISTANT_ROUTER_PROMPT_PATH = resolve(
+  here,
+  "../../../../../docs/Prompt/AssistantRouter.md",
+);
+export const AGENT_TASK_CREATE_PROMPT_PATH = resolve(
+  here,
+  "../../../../../docs/Prompt/AgentTaskCreate.md",
+);
 
 export function normalizePromptText(text: string): string {
   return text.replace(/\r\n/g, "\n").trim();
@@ -54,6 +62,20 @@ export function extractPromptFromMarkdown(markdown: string, sourceLabel = "markd
 
 export function loadVoiceValidationPrompt(
   filePath: string = VOICE_VALIDATION_PROMPT_PATH,
+): string {
+  const markdown = readFileSync(filePath, "utf-8");
+  return extractPromptFromMarkdown(markdown, filePath);
+}
+
+export function loadAssistantRouterPrompt(
+  filePath: string = ASSISTANT_ROUTER_PROMPT_PATH,
+): string {
+  const markdown = readFileSync(filePath, "utf-8");
+  return extractPromptFromMarkdown(markdown, filePath);
+}
+
+export function loadAgentTaskCreatePrompt(
+  filePath: string = AGENT_TASK_CREATE_PROMPT_PATH,
 ): string {
   const markdown = readFileSync(filePath, "utf-8");
   return extractPromptFromMarkdown(markdown, filePath);
@@ -157,10 +179,14 @@ export async function seedDatabase(): Promise<void> {
     .values({ name: "assistant_main", text: ASSISTANT_MAIN_PROMPT, fileVersion: "1" })
     .onConflictDoNothing({ target: prompts.name });
 
-  const voiceValidationText = loadVoiceValidationPrompt();
-  const voiceResult = await upsertPromptWithAutoVersion({
-    name: "voice_validation",
-    text: voiceValidationText,
-  });
-  console.log(`[seed] ${formatPromptUpsertLog(voiceResult)}`);
+  const managedPrompts = [
+    { name: "voice_validation", text: loadVoiceValidationPrompt() },
+    { name: "assistant_router", text: loadAssistantRouterPrompt() },
+    { name: "agent_task_create", text: loadAgentTaskCreatePrompt() },
+  ];
+
+  for (const prompt of managedPrompts) {
+    const result = await upsertPromptWithAutoVersion(prompt);
+    console.log(`[seed] ${formatPromptUpsertLog(result)}`);
+  }
 }

@@ -14,7 +14,7 @@ import { BottomNav } from "./bottom-nav";
 import { QuickActionsSheet } from "./quick-actions-sheet";
 import { ScreenHeader } from "./screen-header";
 
-const POLL_INTERVAL_MS = 2000;
+const POLL_INTERVAL_MS = 900;
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/agent";

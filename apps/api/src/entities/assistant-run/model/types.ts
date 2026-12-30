@@ -3,7 +3,7 @@ import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant
 export type RunStatus = "PROCESSING" | "DONE" | "FAILED";
 
 export type AssistantRunSource = "voice" | "text";
-export type AssistantRunStage = "stt" | "validation" | "saving" | "done";
+export type AssistantRunStage = "stt" | "validation" | "routing" | "proposing" | "saving" | "done";
 
 export type AssistantRun = {
   id: string;

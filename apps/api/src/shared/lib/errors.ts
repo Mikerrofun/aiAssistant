@@ -29,6 +29,18 @@ export class TranscriptPipelineError extends AppError {
   }
 }
 
+export type CommandPipelineErrorCode = "prompt_not_configured" | "command_failed";
+
+export class CommandPipelineError extends AppError {
+  readonly commandCode: CommandPipelineErrorCode;
+
+  constructor(code: CommandPipelineErrorCode, message?: string) {
+    super(code, 500, message ?? `Command pipeline error: ${code}`);
+    this.name = "CommandPipelineError";
+    this.commandCode = code;
+  }
+}
+
 export class AdapterError extends Error {
   readonly code: string;
   readonly status: number | null;

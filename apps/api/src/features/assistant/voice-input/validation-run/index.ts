@@ -10,7 +10,7 @@ import { finalizeTranscript } from "../lib/finalize/finalize-transcript";
 import { PROMPT_NAMES } from "../model/config";
 import { runDiffApply } from "./diff-apply";
 import type { FinalizationResult, ValidationRunDeps, ValidationRunResult } from "./types";
-import { runLlmRun } from "./llm-run";
+import { runLlmRun, SKIP_LLM_VALIDATION_MAX_CHARS } from "./llm-run";
 
 export { TranscriptPipelineError };
 export type {
@@ -43,6 +43,23 @@ export async function runValidationRun(
     return resultWithSteps(
       finalizeTranscript({
         outcome: "empty_text",
+        textBefore: rawText,
+        textAfter: autofix.text,
+        llmDiff: null,
+        promptVersion: null,
+        costs: {},
+        pipelineStats: {},
+      }),
+      { cleaner, autofix, llmRun: null, diffApply: null },
+    );
+  }
+
+  // Short texts that already passed Cleaner + Autofix cleanly skip the LLM
+  // editor to avoid multi-second latency on simple commands.
+  if (autofix.validation.ok && autofix.text.length <= SKIP_LLM_VALIDATION_MAX_CHARS) {
+    return resultWithSteps(
+      finalizeTranscript({
+        outcome: hasLetters(autofix.text) ? "ok" : "empty_text",
         textBefore: rawText,
         textAfter: autofix.text,
         llmDiff: null,

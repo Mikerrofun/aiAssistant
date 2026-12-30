@@ -1,3 +1,5 @@
+import type { ProviderRoutingPreference } from "./types";
+
 export const MODEL_PROVIDERS = {
   openrouter: {
     id: "openrouter",
@@ -5,7 +7,7 @@ export const MODEL_PROVIDERS = {
     apiBaseUrlEnv: "OPENROUTER_BASE_URL",
     apiKeyEnv: "OPENROUTER_API_KEY",
     defaultApiBaseUrl: "https://openrouter.ai/api/v1",
-    purpose: "Только транскрибация аудио",
+    purpose: "Транскрибация аудио и LLM-этапы CommandRun",
   },
   claudehub: {
     id: "claudehub",
@@ -32,6 +34,10 @@ export type ModelDefinition = {
   providerId: ModelProviderId;
   kind: "speech-to-text" | "language-model";
   purpose: string;
+  providerRouting?: ProviderRoutingPreference;
+  // Mandatory-reasoning endpoints reject `reasoning: { enabled: false }` with HTTP 400;
+  // when true, `"none"` degrades to `reasoning: { effort: "minimal" }`.
+  mandatoryReasoning?: boolean;
 };
 
 export const MODEL_CATALOG = {
@@ -70,6 +76,42 @@ export const MODEL_CATALOG = {
     kind: "language-model",
     purpose: "Резервная очистка транскрипта",
   },
+  // allow_fallbacks: false keeps provider routing deterministic while app-level
+  // chatCompletionWithFallback owns model-to-model failover across the chain.
+  "deepseek/deepseek-v4.1-flash-1214": {
+    id: "deepseek/deepseek-v4.1-flash-1214",
+    name: "DeepSeek v4.1 Flash 1214",
+    providerId: "openrouter",
+    kind: "language-model",
+    purpose: "Маршрутизация и подготовка задач",
+    providerRouting: {
+      order: ["anyscale", "modelrun/fp4"],
+      allow_fallbacks: false,
+    },
+  },
+  "deepseek/deepseek-v4.1-flash-1017": {
+    id: "deepseek/deepseek-v4.1-flash-1017",
+    name: "DeepSeek v4.1 Flash 1017",
+    providerId: "openrouter",
+    kind: "language-model",
+    purpose: "Резервная маршрутизация и подготовка задач",
+    providerRouting: {
+      order: ["sail-research", "cohere"],
+      allow_fallbacks: false,
+    },
+  },
+  "z-ai/glm-5.3-flash": {
+    id: "z-ai/glm-5.3-flash",
+    name: "GLM 5.3 Flash",
+    providerId: "openrouter",
+    kind: "language-model",
+    purpose: "Резервная маршрутизация и подготовка задач",
+    providerRouting: {
+      order: ["wafer/us", "pareto-inference/nvfp4"],
+      allow_fallbacks: false,
+    },
+    mandatoryReasoning: true,
+  },
 } as const satisfies Record<string, ModelDefinition>;
 
 export function findModelById(id: string | null | undefined): ModelDefinition | null {
@@ -77,16 +119,30 @@ export function findModelById(id: string | null | undefined): ModelDefinition | 
   return Object.values(MODEL_CATALOG).find((model) => model.id === id) ?? null;
 }
 
-export type ModelCase = "transcriptStep";
+export type ModelCase = "transcriptStep" | "commandRouter" | "taskCreate";
 export type ProfileCaseChain = { models: readonly ModelDefinition[] };
+
+const COMMAND_RUN_MODELS: readonly ModelDefinition[] = [
+  MODEL_CATALOG["deepseek/deepseek-v4.1-flash-1214"],
+  MODEL_CATALOG["deepseek/deepseek-v4.1-flash-1017"],
+  MODEL_CATALOG["z-ai/glm-5.3-flash"],
+];
+
+const TRANSCRIPT_STEP_MODELS: readonly ModelDefinition[] = [
+  MODEL_CATALOG["deepseek/deepseek-v4.1-flash-1017"],
+  MODEL_CATALOG["deepseek/deepseek-v4.1-flash-1214"],
+  MODEL_CATALOG["z-ai/glm-5.3-flash"],
+];
 
 export const BASE_CASES: Record<ModelCase, ProfileCaseChain> = {
   transcriptStep: {
-    models: [
-      MODEL_CATALOG["deepseek-v4.1-flash-1017"],
-      MODEL_CATALOG["Qwen-3.8-Max"],
-      MODEL_CATALOG["kimi-k3.1-pro"],
-    ],
+    models: TRANSCRIPT_STEP_MODELS,
+  },
+  commandRouter: {
+    models: COMMAND_RUN_MODELS,
+  },
+  taskCreate: {
+    models: COMMAND_RUN_MODELS,
   },
 };
 
@@ -118,7 +174,13 @@ export function getPublicModelSettings() {
       apiBaseUrlEnv,
       purpose,
     })),
-    models: Object.values(MODEL_CATALOG),
+    models: Object.values(MODEL_CATALOG).map(({ id, name, providerId, kind, purpose }) => ({
+      id,
+      name,
+      providerId,
+      kind,
+      purpose,
+    })),
     cases: Object.entries(BASE_CASES).map(([name, profile]) => ({
       name,
       models: profile.models.map((model) => model.id),

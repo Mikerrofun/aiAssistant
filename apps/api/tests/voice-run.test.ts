@@ -5,8 +5,11 @@ import type {
 } from "@/features/assistant/voice-input/model/types";
 import type { VoiceTranscriptEvent } from "@/features/assistant/voice-input/voice-run/types";
 
+const longCleanTranscript =
+  "привет мир это достаточно длинная фраза для проверки этапа валидации через языковую модель без пропуска по длине";
+
 const sttResult: SttTranscriptionResult = {
-  text: "привет мир",
+  text: longCleanTranscript,
   modelId: "openai/whisper-large-v3",
   providerId: "openrouter",
   routingProvider: "deepinfra",
@@ -59,7 +62,7 @@ describe("runVoiceRun", () => {
 
     expect(order).toEqual(["stt", "observer", "llm"]);
     expect(events).toHaveLength(1);
-    expect(events[0]?.transcript).toBe("привет мир");
+    expect(events[0]?.transcript).toBe(longCleanTranscript);
     expect(events[0]?.speechToText).toMatchObject({
       modelId: "openai/whisper-large-v3",
       providerId: "openrouter",
@@ -71,11 +74,11 @@ describe("runVoiceRun", () => {
     });
     expect(result.outcome).toBe("ok");
     expect(result.source).toBe("voice");
-    expect(result.rawText).toBe("привет мир");
-    expect(result.textAfter).toBe("привет земля");
+    expect(result.rawText).toBe(longCleanTranscript);
+    expect(result.textAfter).toBe(longCleanTranscript.replace("мир", "земля"));
     expect(result.steps.speechToText).toEqual({
       status: "completed",
-      transcript: "привет мир",
+      transcript: longCleanTranscript,
       modelId: "openai/whisper-large-v3",
       providerId: "openrouter",
       routingProvider: "deepinfra",
@@ -142,18 +145,24 @@ describe("runVoiceRun", () => {
     ).rejects.toMatchObject({ code: "stt_failed" });
   });
 
-  it("skips STT for text input", async () => {
+  it("skips STT for text input and bypasses validation LLM for clean short text <= 100 chars", async () => {
+    let llmCalled = false;
     const result = await runVoiceRun({
       source: "text",
       text: "готовый текст",
       deps: {
         prompts: { getByName: async () => ({ text: "prompt", fileVersion: "1" }) },
-        callModel: async () => ({ rawContent: '{"edits":[]}' }),
+        callModel: async () => {
+          llmCalled = true;
+          return { rawContent: '{"edits":[]}' };
+        },
       },
     });
 
     expect(result.source).toBe("text");
     expect(result.steps.speechToText).toEqual({ status: "skipped", transcript: null });
     expect(result.textAfter).toBe("готовый текст");
+    expect(llmCalled).toBe(false);
+    expect(result.steps.validationRun.steps.llmRun).toBeNull();
   });
 });

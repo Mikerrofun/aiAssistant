@@ -1,3 +1,8 @@
+export type ProviderRoutingPreference = {
+  order: readonly string[];
+  allow_fallbacks: boolean;
+};
+
 export type LlmUsage = {
   costUsd: number | null;
   promptTokens: number | null;
@@ -9,7 +14,11 @@ export type LlmUsageTotals = LlmUsage & {
   requests: number;
 };
 
-export type AssistantStageKey = "speechToText" | "validationRun";
+export type AssistantStageKey =
+  | "speechToText"
+  | "validationRun"
+  | "commandRouter"
+  | "taskCreate";
 
 export type AssistantCostBreakdown = Partial<Record<AssistantStageKey, number | null>>;
 

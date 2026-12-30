@@ -1,6 +1,11 @@
 import type { LlmUsage } from "@/features/assistant/models/types";
-import { BASE_CASES, type ModelDefinition } from "@/features/assistant/models/registry";
-import { getLlmConfig, getLlmConfigForModel, type LlmConfig } from "./config";
+import { BASE_CASES, type ModelCase, type ModelDefinition } from "@/features/assistant/models/registry";
+import {
+  getLlmConfig,
+  getLlmConfigForModel,
+  type LlmConfig,
+  type LlmConfigOverrides,
+} from "./config";
 import type { ChatMessage, LlmCallModel } from "@/features/assistant/voice-input/validation-run/llm-run/types";
 import { AdapterError, ConfigError } from "@/shared/lib/errors";
 import { withRetry } from "@/shared/lib/retry";
@@ -68,6 +73,32 @@ function usageFromChunk(value: ClaudeHubChunk["usage"], config: LlmConfig): LlmU
   };
 }
 
+const STREAM_LOOP_MIN_CHARS = 180;
+const STREAM_LOOP_TAIL_WINDOW = 1600;
+const STREAM_LOOP_MIN_PATTERN = 20;
+const STREAM_LOOP_MAX_PATTERN = 200;
+const STREAM_LOOP_REPEATS = 6;
+
+// Detects degenerate token repetition loops mid-stream so the transport aborts
+// early and lets chatCompletionWithFallback swap to the next fallback model.
+export function hasStreamRepetitionLoop(text: string): boolean {
+  if (text.length < STREAM_LOOP_MIN_CHARS) return false;
+  const tail = text.slice(-STREAM_LOOP_TAIL_WINDOW);
+  const maxLen = Math.min(STREAM_LOOP_MAX_PATTERN, Math.floor(tail.length / STREAM_LOOP_REPEATS));
+  for (let len = STREAM_LOOP_MIN_PATTERN; len <= maxLen; len++) {
+    const pattern = tail.slice(-len);
+    if (!pattern.trim()) continue;
+    let matched = 1;
+    for (let rep = 2; rep <= STREAM_LOOP_REPEATS; rep++) {
+      const start = tail.length - len * rep;
+      if (start < 0 || tail.slice(start, start + len) !== pattern) break;
+      matched = rep;
+    }
+    if (matched >= STREAM_LOOP_REPEATS) return true;
+  }
+  return false;
+}
+
 async function requestCompletion(config: LlmConfig, messages: ChatMessage[]): Promise<ChatCompletionResult> {
   const controller = new AbortController();
   let timeoutPhase: "ttft" | "idle" | null = null;
@@ -98,8 +129,17 @@ async function requestCompletion(config: LlmConfig, messages: ChatMessage[]): Pr
         max_tokens: config.maxTokens,
         messages,
         stream: true,
-        reasoning_effort: config.reasoningEffort,
+        ...(config.reasoningEffort === "none"
+          ? {
+              reasoning: config.mandatoryReasoning
+                ? { effort: "minimal" }
+                : { enabled: false },
+            }
+          : config.reasoningEffort
+            ? { reasoning_effort: config.reasoningEffort }
+            : {}),
         ...(config.jsonMode ? { response_format: { type: config.jsonMode } } : {}),
+        ...(config.providerRouting ? { provider: config.providerRouting } : {}),
       }),
       signal: controller.signal,
     });
@@ -166,6 +206,16 @@ async function requestCompletion(config: LlmConfig, messages: ChatMessage[]): Pr
       rawContent += content;
       reasoning += reasoningDelta;
 
+      if (
+        (content && hasStreamRepetitionLoop(rawContent)) ||
+        (reasoningDelta && hasStreamRepetitionLoop(reasoning))
+      ) {
+        controller.abort();
+        throw new AdapterError("llm_stream_loop", "LLM stream repetition loop detected", {
+          retryable: false,
+        });
+      }
+
       const nextUsage = usageFromChunk(chunk.usage, config);
       if (nextUsage) usage = mergeUsage(usage, nextUsage);
     };
@@ -230,7 +280,9 @@ export async function chatCompletion(input: {
   config?: LlmConfig;
 }): Promise<ChatCompletionResult> {
   const config = input.config ?? getLlmConfig();
-  return withRetry(() => requestCompletion(config, input.messages));
+  return withRetry(() => requestCompletion(config, input.messages), {
+    attempts: config.retryAttempts,
+  });
 }
 
 export type LlmCompletionFn = (
@@ -242,9 +294,10 @@ export async function chatCompletionWithFallback(
   input: { messages: ChatMessage[] },
   complete: LlmCompletionFn = (messages, config) => chatCompletion({ messages, config }),
   models: readonly ModelDefinition[] = BASE_CASES.transcriptStep.models,
+  configOverrides?: LlmConfigOverrides,
 ): Promise<ChatCompletionResult> {
   if (models.length === 0) {
-    throw new ConfigError("Не задана цепочка LLM-моделей transcriptStep");
+    throw new ConfigError("Не задана цепочка LLM-моделей");
   }
 
   const attemptedModels: string[] = [];
@@ -254,7 +307,7 @@ export async function chatCompletionWithFallback(
     const model = models[index];
     attemptedModels.push(model.id);
     try {
-      const config = getLlmConfigForModel(model);
+      const config = getLlmConfigForModel(model, configOverrides);
       const result = await complete(input.messages, config);
       return {
         ...result,
@@ -271,6 +324,29 @@ export async function chatCompletionWithFallback(
   throw lastError ?? new Error("llm_unavailable");
 }
 
-export const claudeHubLlm: LlmCallModel = async (input) => {
-  return chatCompletionWithFallback({ messages: input.messages });
+export function createLlmCallerForCase(
+  modelCase: ModelCase,
+  overrides?: LlmConfigOverrides,
+): LlmCallModel {
+  return async (input) => {
+    return chatCompletionWithFallback(
+      { messages: input.messages },
+      undefined,
+      BASE_CASES[modelCase].models,
+      overrides,
+    );
+  };
+}
+
+export const TRANSCRIPT_STEP_LLM_OVERRIDES: LlmConfigOverrides = {
+  temperature: 0,
+  ttftTimeoutMs: 15_000,
+  idleTimeoutMs: 15_000,
+  retryAttempts: 2,
+  reasoningEffort: "none",
 };
+
+export const claudeHubLlm: LlmCallModel = createLlmCallerForCase(
+  "transcriptStep",
+  TRANSCRIPT_STEP_LLM_OVERRIDES,
+);

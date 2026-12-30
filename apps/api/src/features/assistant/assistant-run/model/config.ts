@@ -10,6 +10,8 @@ export const ASSISTANT_RUN_SOURCE: Record<AssistantRunSource, AssistantRunSource
 export const ASSISTANT_RUN_STAGE: Record<AssistantRunStage, AssistantRunStage> = {
   stt: "stt",
   validation: "validation",
+  routing: "routing",
+  proposing: "proposing",
   saving: "saving",
   done: "done",
 };

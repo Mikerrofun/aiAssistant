@@ -1,6 +1,15 @@
-import type { AssistantCostBreakdown, PipelineStats } from "../models/types";
+import type { Assistant } from "@/entities/assistant/model/types";
 import type { AssistantRunHistoryItem } from "@/entities/assistant-run/model/types";
-import { finalizeAssistantRun, persistSpeechToTextResult, persistValidationResult } from "./model/persist-run";
+import { userSettingsRepository } from "@/entities/user-settings/api/user-settings.repository";
+import { prefetchCommandRunData, runCommandRun } from "../command-run";
+import type { CommandRunDeps, CommandRunResult } from "../command-run/model/types";
+import type { AssistantCostBreakdown, PipelineStats } from "../models/types";
+import {
+  finalizeAssistantRun,
+  persistSpeechToTextResult,
+  persistStageProgress,
+  persistValidationResult,
+} from "./model/persist-run";
 import {
   createProcessingRunOrThrow,
   createProcessingRunRecordOrThrow,
@@ -14,11 +23,11 @@ import type { VoiceRunInput, VoiceRunObservers, VoiceRunResult } from "../voice-
 import { hashTranscript } from "../voice-input/lib/finalize/finalize-transcript";
 import { TranscriptPipelineError } from "../voice-input/validation-run";
 import type { TextInputRequest, VoiceInputRequest } from "../voice-input/model/types";
-import { AppError } from "@/shared/lib/errors";
+import { AppError, CommandPipelineError, ConfigError } from "@/shared/lib/errors";
 
 export type AssistantRunInput =
-  | { source: "voice"; input: VoiceInputRequest }
-  | { source: "text"; input: TextInputRequest & { text: string } };
+  | { source: "voice"; input: VoiceInputRequest; commandDeps?: CommandRunDeps }
+  | { source: "text"; input: TextInputRequest & { text: string }; commandDeps?: CommandRunDeps };
 
 function toVoiceRunInput(input: AssistantRunInput, observers?: VoiceRunObservers): VoiceRunInput {
   if (input.source === "voice") {
@@ -45,12 +54,33 @@ function getPipelineStats(voiceRun: VoiceRunResult): PipelineStats | null {
   return Object.keys(stats).length > 0 ? stats : null;
 }
 
+function mergePipelineStats(
+  base: PipelineStats | null,
+  extra: PipelineStats,
+): PipelineStats | null {
+  const merged: PipelineStats = { ...(base ?? {}), ...extra };
+  return Object.keys(merged).length > 0 ? merged : null;
+}
+
 async function executeAssistantRun(
-  assistantId: string,
+  assistant: Assistant,
   runId: string,
   input: AssistantRunInput,
 ): Promise<AssistantRunResult> {
   const costs: AssistantCostBreakdown = {};
+  // Prefetch read-only CommandRun data (timezone, projects, context, prompts)
+  // concurrently with VoiceRun while keeping the VoiceStep -> CommandRun boundary intact.
+  const commandPrefetchPromise = Promise.all([
+    userSettingsRepository.getTimezone(),
+    prefetchCommandRunData(
+      {
+        assistantId: assistant.id,
+        contextTtlMinutes: assistant.contextTtlMinutes,
+      },
+      input.commandDeps,
+    ),
+  ]).catch(() => null);
+
   const observers: VoiceRunObservers = {
     onTranscript: async (event) => {
       costs.speechToText = event.speechToText.usage.costUsd;
@@ -86,7 +116,7 @@ async function executeAssistantRun(
   }
 
   const validationRun = voiceRun.steps.validationRun;
-  const pipelineStats = getPipelineStats(voiceRun);
+  const validationPipelineStats = getPipelineStats(voiceRun);
 
   if (validationRun.outcome === "empty_text") {
     await safeFailRun(runId, "empty_text");
@@ -98,15 +128,15 @@ async function executeAssistantRun(
     ...validationRun.costs,
   };
 
-  // Validation text and LLM costs are saved before finalization so a failed final
-  // transaction still leaves the completed pipeline result in the run row.
+  // Validation text and LLM costs are saved before CommandRun so a later failure
+  // still leaves the cleaned transcript and earlier stage costs in the run row.
   try {
     await persistValidationResult(runId, {
       textAfter: validationRun.textAfter,
       llmDiff: validationRun.llmDiff,
       promptVersion: validationRun.promptVersion ?? "1",
       contentHash: hashTranscript(validationRun.textAfter),
-      pipelineStats,
+      pipelineStats: validationPipelineStats,
       costs: runCosts,
     });
   } catch (error) {
@@ -118,11 +148,61 @@ async function executeAssistantRun(
     throw new AppError("save_failed", 500, "Сервис временно недоступен");
   }
 
+  let commandRun: CommandRunResult;
   try {
-    const { createdAt } = await finalizeAssistantRun({
-      assistantId,
+    const prefetchedTuple = await commandPrefetchPromise;
+    const timezone = prefetchedTuple?.[0] ?? (await userSettingsRepository.getTimezone());
+    const prefetched = prefetchedTuple?.[1];
+    commandRun = await runCommandRun(
+      {
+        assistantId: assistant.id,
+        contextTtlMinutes: assistant.contextTtlMinutes,
+        textAfter: validationRun.textAfter,
+        timezone,
+        prefetched,
+        onStageChange: async (stage, partialCosts) => {
+          await persistStageProgress(runId, {
+            stage,
+            costs: { ...runCosts, ...partialCosts },
+          });
+        },
+      },
+      input.commandDeps,
+    );
+  } catch (error) {
+    if (error instanceof CommandPipelineError) {
+      await safeFailRun(runId, error.commandCode);
+      throw new AppError(error.commandCode, 500, "Сервис временно недоступен");
+    }
+    if (error instanceof ConfigError) {
+      await safeFailRun(runId, "command_config_error");
+      throw new AppError("command_config_error", 500, "Сервис временно недоступен");
+    }
+
+    console.error(
+      "[assistant-run] command run failed:",
+      error instanceof Error ? error.message : error,
+    );
+    await safeFailRun(runId, "command_failed");
+    throw new AppError("command_failed", 500, "Сервис временно недоступен");
+  }
+
+  const finalCosts: AssistantCostBreakdown = {
+    ...runCosts,
+    ...commandRun.costs,
+  };
+  const finalPipelineStats = mergePipelineStats(validationPipelineStats, commandRun.pipelineStats);
+
+  try {
+    const { createdAt, pendingActionId } = await finalizeAssistantRun({
+      assistantId: assistant.id,
       runId,
       textAfter: validationRun.textAfter,
+      costs: finalCosts,
+      pipelineStats: finalPipelineStats,
+      intent: commandRun.intent,
+      projectId: commandRun.proposal?.payload.projectId ?? commandRun.router.projectId,
+      proposal: commandRun.proposal,
     });
 
     return {
@@ -133,7 +213,8 @@ async function executeAssistantRun(
       textBefore: voiceRun.rawText,
       text: validationRun.textAfter,
       voiceRun,
-      pipelineStats,
+      pipelineStats: finalPipelineStats,
+      pendingActionId,
     };
   } catch (error) {
     console.error(
@@ -154,7 +235,7 @@ export async function runAssistantRun(input: AssistantRunInput): Promise<Assista
     textBefore: input.source === "text" ? input.input.text : null,
   });
 
-  return executeAssistantRun(assistant.id, runId, input);
+  return executeAssistantRun(assistant, runId, input);
 }
 
 export async function enqueueAssistantRun(
@@ -169,7 +250,7 @@ export async function enqueueAssistantRun(
     textBefore: input.source === "text" ? input.input.text : null,
   });
 
-  void executeAssistantRun(assistant.id, run.id, input).catch((error) => {
+  void executeAssistantRun(assistant, run.id, input).catch((error) => {
     if (error instanceof AppError) return;
     console.error(
       "[assistant-run] background run failed:",

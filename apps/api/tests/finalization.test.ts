@@ -4,6 +4,8 @@ import { type LlmCallModel } from "@/features/assistant/voice-input/validation-r
 import type { ValidationRunDeps } from "@/features/assistant/voice-input/validation-run/types";
 
 const prompt = { text: "Ты редактор", fileVersion: "3" };
+const longText =
+  "привет мир это достаточно длинный текст чтобы пройти порог в сто символов и запустить этап языковой модели";
 
 function depsWith(callModel: LlmCallModel, promptExists = true): ValidationRunDeps {
   return {
@@ -15,18 +17,37 @@ function depsWith(callModel: LlmCallModel, promptExists = true): ValidationRunDe
 }
 
 describe("runValidationRun", () => {
-  it("applies valid LLM edits", async () => {
+  it("skips LLM when autofix succeeds and text length is <= 100 chars", async () => {
+    let called = false;
     const result = await runValidationRun(
       "привет мир",
+      depsWith(async () => {
+        called = true;
+        return { rawContent: '{"edits":[]}' };
+      }),
+    );
+
+    expect(called).toBe(false);
+    expect(result.outcome).toBe("ok");
+    expect(result.textAfter).toBe("привет мир");
+    expect(result.llmDiff).toBeNull();
+    expect(result.promptVersion).toBeNull();
+    expect(result.costs).toEqual({});
+    expect(result.steps.llmRun).toBeNull();
+  });
+
+  it("applies valid LLM edits for texts over 100 chars", async () => {
+    const result = await runValidationRun(
+      longText,
       depsWith(async () => ({
         rawContent: '{"edits":[{"input":"мир","replace":"вселенная"}]}',
-        model: "deepseek-v4.1-flash-1017",
+        model: "deepseek/deepseek-v4.1-flash-1017",
         usage: { costUsd: 0.0003, promptTokens: 120, completionTokens: 60, reasoningTokens: 12 },
       })),
     );
     expect(result.outcome).toBe("ok");
-    expect(result.textBefore).toBe("привет мир");
-    expect(result.textAfter).toBe("привет вселенная");
+    expect(result.textBefore).toBe(longText);
+    expect(result.textAfter).toBe(longText.replace("мир", "вселенная"));
     expect(result.llmDiff).toEqual([{ input: "мир", replace: "вселенная" }]);
     expect(result.promptVersion).toBe("3");
     expect(result.pipelineStats).toEqual({});
@@ -38,7 +59,7 @@ describe("runValidationRun", () => {
   it("loads the validation prompt as the LLM system message", async () => {
     let requestedPromptName = "";
     let systemPrompt = "";
-    await runValidationRun("привет мир", {
+    await runValidationRun(longText, {
       prompts: {
         getByName: async (name) => {
           requestedPromptName = name;
@@ -57,35 +78,37 @@ describe("runValidationRun", () => {
 
   it("falls back to autofix text when LLM is unavailable", async () => {
     const result = await runValidationRun(
-      "вот привет мир",
+      `вот ${longText}`,
       depsWith(async () => {
         throw new Error("down");
       }),
     );
     expect(result.outcome).toBe("ok");
-    expect(result.textAfter).toBe("привет мир");
+    expect(result.textAfter).toBe(longText);
     expect(result.llmDiff).toBeNull();
     expect(result.pipelineStats.validationRun).toContain("llm_unavailable");
   });
 
   it("falls back when LLM response is invalid", async () => {
     const result = await runValidationRun(
-      "привет мир",
+      longText,
       depsWith(async () => ({ rawContent: "не json" })),
     );
     expect(result.outcome).toBe("ok");
-    expect(result.textAfter).toBe("привет мир");
+    expect(result.textAfter).toBe(longText);
     expect(result.llmDiff).toBeNull();
     expect(result.pipelineStats.validationRun).toContain("llm_invalid_response");
   });
 
   it("rejects edits that exceed the transcript safety guard", async () => {
     const result = await runValidationRun(
-      "привет мир",
-      depsWith(async () => ({ rawContent: '{"edits":[{"input":"привет мир","replace":""}]}' })),
+      longText,
+      depsWith(async () => ({
+        rawContent: JSON.stringify({ edits: [{ input: longText, replace: "" }] }),
+      })),
     );
     expect(result.outcome).toBe("ok");
-    expect(result.textAfter).toBe("привет мир");
+    expect(result.textAfter).toBe(longText);
     expect(result.llmDiff).toBeNull();
     expect(result.pipelineStats.validationRun).toContain("llm_guard_rejected");
     expect(result.pipelineStats.validationRun?.join(" ")).toContain("текста");
@@ -95,7 +118,7 @@ describe("runValidationRun", () => {
     let called = false;
     await expect(
       runValidationRun(
-        "привет мир",
+        longText,
         depsWith(async () => {
           called = true;
           return { rawContent: '{"edits":[]}' };
@@ -125,7 +148,7 @@ describe("runValidationRun", () => {
   it("keeps valid sequential edits and retries when fewer than 70 percent apply", async () => {
     let calls = 0;
     const result = await runValidationRun(
-      "привет мир",
+      longText,
       depsWith(async () => {
         calls++;
         return calls === 1
@@ -138,7 +161,7 @@ describe("runValidationRun", () => {
     );
 
     expect(calls).toBe(2);
-    expect(result.textAfter).toBe("мир мир");
+    expect(result.textAfter).toBe(longText.replace("привет", "мир"));
     expect(result.pipelineStats.validationRun).toContain("llm_partial_edits");
     expect(result.pipelineStats.validationRun?.join(" ")).toContain("ambiguous");
   });

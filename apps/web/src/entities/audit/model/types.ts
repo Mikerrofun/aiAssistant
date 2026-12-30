@@ -2,7 +2,7 @@ export type AuditCategory = "TASK" | "PROJECT" | "CONTENT" | "VOICE" | "SETTINGS
 export type AuditOutcome = "DONE" | "PROCESSING" | "CANCELLED" | "ERROR";
 
 export type AssistantRunSource = "voice" | "text";
-export type AssistantRunStage = "stt" | "validation" | "saving" | "done";
+export type AssistantRunStage = "stt" | "validation" | "routing" | "proposing" | "saving" | "done";
 export type AssistantRunStatus = "PROCESSING" | "DONE" | "FAILED";
 
 export const AUDIT_CATEGORY_LABELS: Record<AuditCategory, string> = {

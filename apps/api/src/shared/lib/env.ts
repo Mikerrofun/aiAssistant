@@ -5,6 +5,7 @@ import {
   type ModelDefinition,
   type ModelProviderId,
 } from "@/features/assistant/models/registry";
+import type { ProviderRoutingPreference } from "@/features/assistant/models/types";
 import { ConfigError } from "./errors";
 
 function requireProviderBaseUrl(providerId: ModelProviderId): string {
@@ -74,36 +75,71 @@ export type LlmConfig = {
   maxTokens: number;
   ttftTimeoutMs: number;
   idleTimeoutMs: number;
+  retryAttempts: number;
   maxRepairAttempts: number;
   maxEdits: number;
   maxEditLength: number;
   costPerMillionTokensUsd: number;
-  reasoningEffort: "minimal" | "low" | "medium" | "high";
+  reasoningEffort: "none" | "minimal" | "low" | "medium" | "high" | null;
+  mandatoryReasoning?: boolean;
   jsonMode: string | null;
+  providerRouting?: ProviderRoutingPreference;
 };
 
-export function getLlmConfigForModel(model: ModelDefinition): LlmConfig {
+export type LlmConfigOverrides = Partial<
+  Pick<
+    LlmConfig,
+    | "temperature"
+    | "maxTokens"
+    | "ttftTimeoutMs"
+    | "idleTimeoutMs"
+    | "retryAttempts"
+    | "reasoningEffort"
+    | "jsonMode"
+  >
+>;
+
+export function getLlmConfigForModel(
+  model: ModelDefinition,
+  overrides?: LlmConfigOverrides,
+): LlmConfig {
   const jsonMode = process.env.LLM_JSON_MODE?.trim();
   const requestedEffort = process.env.LLM_REASONING_EFFORT?.trim();
-  const reasoningEfforts = ["minimal", "low", "medium", "high"] as const;
+  const reasoningEfforts = ["none", "minimal", "low", "medium", "high"] as const;
   const reasoningEffort = reasoningEfforts.includes(requestedEffort as (typeof reasoningEfforts)[number])
     ? (requestedEffort as (typeof reasoningEfforts)[number])
     : "medium";
 
-  return {
+  const baseConfig: LlmConfig = {
     baseUrl: requireProviderBaseUrl(model.providerId),
     apiKey: requireEnv(MODEL_PROVIDERS[model.providerId].apiKeyEnv),
     model: model.id,
     temperature: optionalNumber("LLM_TEMPERATURE", 0),
     maxTokens: Math.max(1, Math.floor(optionalNumber("LLM_MAX_TOKENS", 4096))),
-    ttftTimeoutMs: Math.max(1, Math.floor(optionalNumber("LLM_TTFT_TIMEOUT_MS", 120_000))),
-    idleTimeoutMs: Math.max(1, Math.floor(optionalNumber("LLM_IDLE_TIMEOUT_MS", 60_000))),
+    ttftTimeoutMs: Math.max(1, Math.floor(optionalNumber("LLM_TTFT_TIMEOUT_MS", 15_000))),
+    idleTimeoutMs: Math.max(1, Math.floor(optionalNumber("LLM_IDLE_TIMEOUT_MS", 15_000))),
+    retryAttempts: Math.max(1, Math.floor(optionalNumber("LLM_RETRY_ATTEMPTS", 2))),
     maxRepairAttempts: Math.max(1, Math.floor(optionalNumber("LLM_MAX_REPAIR_ATTEMPTS", 3))),
     maxEdits: Math.max(1, Math.floor(optionalNumber("LLM_MAX_EDITS", 200))),
     maxEditLength: Math.max(1, Math.floor(optionalNumber("LLM_MAX_EDIT_LENGTH", 2000))),
     costPerMillionTokensUsd: Math.max(0, optionalNumber("LLM_COST_PER_MILLION_TOKENS_USD", 0.4)),
     reasoningEffort,
+    ...(model.mandatoryReasoning ? { mandatoryReasoning: true } : {}),
     jsonMode: jsonMode === "" || jsonMode === "none" ? null : jsonMode || "json_object",
+    ...(model.providerRouting ? { providerRouting: model.providerRouting } : {}),
+  };
+
+  if (!overrides) return baseConfig;
+
+  return {
+    ...baseConfig,
+    ...(overrides.temperature !== undefined ? { temperature: overrides.temperature } : {}),
+    ...(overrides.maxTokens !== undefined ? { maxTokens: overrides.maxTokens } : {}),
+    ...(overrides.ttftTimeoutMs !== undefined ? { ttftTimeoutMs: overrides.ttftTimeoutMs } : {}),
+    ...(overrides.idleTimeoutMs !== undefined ? { idleTimeoutMs: overrides.idleTimeoutMs } : {}),
+    ...(overrides.retryAttempts !== undefined ? { retryAttempts: overrides.retryAttempts } : {}),
+    ...(overrides.reasoningEffort !== undefined ? { reasoningEffort: overrides.reasoningEffort } : {}),
+    ...(overrides.jsonMode !== undefined ? { jsonMode: overrides.jsonMode } : {}),
   };
 }
 
