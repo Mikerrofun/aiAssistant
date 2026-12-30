@@ -6,6 +6,7 @@ import type {
 } from "@/entities/pending-action/model/types";
 import type { ActiveProjectForRouting } from "@/entities/project/model/types";
 import {
+  computeRemindAt,
   getLocalDateKey,
   normalizeReminderDraft,
   parseRemindAtIso,
@@ -84,10 +85,26 @@ export function buildFallbackClarificationQuestion(
   return `Уточните, пожалуйста, ${missingLabels.join(", ")} и ${last} для задачи.`;
 }
 
+function formatSummaryDateTime(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")}`;
+}
+
 function buildAssistantSummary(input: {
   status: "PENDING" | "NEEDS_CLARIFICATION";
   payload: TaskCreatePayload;
   clarificationQuestion: string | null;
+  now: Date;
+  timezone: string;
 }): string {
   const titlePart = input.payload.title ? `«${input.payload.title}»` : "без названия";
   const details: string[] = [];
@@ -103,6 +120,21 @@ function buildAssistantSummary(input: {
   }
   if (input.payload.assignee) {
     details.push(`исполнитель: ${input.payload.assignee}`);
+  }
+  const computedReminder = computeRemindAt({
+    draft: input.payload.reminder,
+    dueDate: input.payload.dueDate,
+    dueTime: input.payload.dueTime,
+    now: input.now,
+    timezone: input.timezone,
+  });
+  if (computedReminder) {
+    const approxSuffix = computedReminder.isApproximate ? " (~)" : "";
+    details.push(
+      `напоминание: ${formatSummaryDateTime(computedReminder.remindAt, input.timezone)}${approxSuffix}`,
+    );
+  } else {
+    details.push("без напоминания");
   }
   const meta = details.length > 0 ? ` (${details.join(", ")})` : "";
 
@@ -305,7 +337,13 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
     candidates,
     clarificationQuestion,
     expiresAt: new Date(input.now.getTime() + PENDING_ACTION_TTL_MS),
-    assistantSummary: buildAssistantSummary({ status, payload, clarificationQuestion }),
+    assistantSummary: buildAssistantSummary({
+      status,
+      payload,
+      clarificationQuestion,
+      now: input.now,
+      timezone,
+    }),
   };
 }
 

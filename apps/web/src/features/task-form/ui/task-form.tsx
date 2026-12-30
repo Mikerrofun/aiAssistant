@@ -15,6 +15,8 @@ import {
   buildAndValidateCustomRemindAt,
   DEFAULT_REMINDER_TIME,
   formatReminderShortDateTime,
+  REMINDER_KIND_LABELS,
+  resolvePendingReminderPreview,
   TASK_REMINDER_LABELS,
   toMskDateAndTimeInputs,
 } from "@/entities/reminder/model/config";
@@ -152,6 +154,27 @@ export function TaskForm({
       void fetchTaskById(taskId).finally(() => setLoadingTask(false));
     }
   }, [mode, taskId, existingTask, hydratedId, fetchTaskById]);
+
+  const reminderPreview = useMemo(() => {
+    if (reminder === "NONE") return null;
+    const customIso =
+      reminder === "CUSTOM" ? buildAndValidateCustomRemindAt(reminderDate, reminderTime).iso : null;
+    return resolvePendingReminderPreview({
+      reminder: {
+        kind: reminder,
+        remindAt: customIso,
+        remindTime: reminder === "CUSTOM" ? reminderTime.trim() || null : null,
+      },
+      dueDate: dueDate || null,
+      dueTime: dueTime || null,
+    });
+  }, [reminder, reminderDate, reminderTime, dueDate, dueTime]);
+
+  const reminderSummaryText = !reminderPreview
+    ? "Без напоминания"
+    : reminderPreview.willCreate
+      ? `Напоминание: ${formatReminderShortDateTime(reminderPreview.remindAtIso)}${reminderPreview.isApproximate ? " (~)" : ""} · ${REMINDER_KIND_LABELS[reminderPreview.kind]}`
+      : reminderPreview.reason;
 
   const projectOptions = useMemo(() => {
     const visible = projects.filter((project) => !project.archived || project.id === projectId);
@@ -455,8 +478,20 @@ export function TaskForm({
               onClick={() => setShowAdvanced((value) => !value)}
               className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left outline-none transition-colors hover:bg-secondary/40 focus-visible:bg-secondary/40"
             >
-              <span className="text-[14px] font-semibold text-primary-soft-foreground">
-                Доп. настройки · напоминания
+              <span className="min-w-0">
+                <span className="block text-[14px] font-semibold text-primary-soft-foreground">
+                  Доп. настройки · напоминания
+                </span>
+                <span
+                  className={cn(
+                    "mt-0.5 block truncate text-[12px]",
+                    reminderPreview && !reminderPreview.willCreate
+                      ? "font-medium text-amber-700"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {reminderSummaryText}
+                </span>
               </span>
               <ChevronDown
                 aria-hidden="true"

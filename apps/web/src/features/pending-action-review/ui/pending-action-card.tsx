@@ -204,17 +204,17 @@ export function PendingActionCard({
           </div>
         </div>
 
-        {reminderPreview ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {reminderPreview.willCreate ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {reminderPreview ? (
+            reminderPreview.willCreate ? (
               <Chip
                 tone="outline"
                 className="border-primary/25 bg-primary-soft/40 text-primary-soft-foreground"
               >
                 <Bell className="size-3" aria-hidden="true" />
                 {[
+                  `Напоминание: ${formatReminderShortDateTime(reminderPreview.remindAtIso)}`,
                   REMINDER_KIND_LABELS[reminderPreview.kind],
-                  formatReminderShortDateTime(reminderPreview.remindAtIso),
                   reminderPreview.isApproximate ? "приблизительно" : null,
                 ]
                   .filter(Boolean)
@@ -228,9 +228,14 @@ export function PendingActionCard({
                 <AlertTriangle className="size-3 text-amber-600" aria-hidden="true" />
                 {REMINDER_KIND_LABELS[reminderPreview.kind]} · {reminderPreview.reason}
               </Chip>
-            )}
-          </div>
-        ) : null}
+            )
+          ) : (
+            <Chip tone="neutral">
+              <Bell className="size-3 opacity-60" aria-hidden="true" />
+              Без напоминания
+            </Chip>
+          )}
+        </div>
 
         {payload.nextStep ? (
           <div className="flex items-start gap-1.5 text-[13px] text-foreground">
