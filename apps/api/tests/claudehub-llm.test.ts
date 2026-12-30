@@ -133,7 +133,7 @@ describe("ClaudeHub SSE transport", () => {
         ...config,
         baseUrl: "https://openrouter.test/v1",
         model: "deepseek/deepseek-v4.1-flash-1214",
-        reasoningEffort: null,
+        reasoningEffort: "none",
         providerRouting: {
           order: ["anyscale", "modelrun/fp4"],
           allow_fallbacks: false,
@@ -146,7 +146,28 @@ describe("ClaudeHub SSE transport", () => {
       order: ["anyscale", "modelrun/fp4"],
       allow_fallbacks: false,
     });
+    expect(parsedBody.reasoning).toEqual({ enabled: false });
     expect(parsedBody).not.toHaveProperty("reasoning_effort");
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(stream, { headers: { "Content-Type": "text/event-stream" } }),
+    );
+    await chatCompletion({
+      messages: [{ role: "user", content: "test" }],
+      config: {
+        ...config,
+        baseUrl: "https://openrouter.test/v1",
+        model: "z-ai/glm-5.3-flash",
+        reasoningEffort: "none",
+        mandatoryReasoning: true,
+        providerRouting: {
+          order: ["wafer/us", "pareto-inference/nvfp4"],
+          allow_fallbacks: false,
+        },
+      },
+    });
+    const glmBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body)) as Record<string, unknown>;
+    expect(glmBody.reasoning).toEqual({ effort: "minimal" });
   });
 
   it("detects stream repetition loops and fails fast so fallback chain can swap models", async () => {

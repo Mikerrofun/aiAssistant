@@ -26,7 +26,7 @@ export const ROUTER_LLM_OVERRIDES: LlmConfigOverrides = {
   idleTimeoutMs: 15_000,
   retryAttempts: 2,
   jsonMode: "json_object",
-  reasoningEffort: null,
+  reasoningEffort: "none",
 };
 
 export const TASK_CREATE_LLM_OVERRIDES: LlmConfigOverrides = {
@@ -36,5 +36,5 @@ export const TASK_CREATE_LLM_OVERRIDES: LlmConfigOverrides = {
   idleTimeoutMs: 15_000,
   retryAttempts: 2,
   jsonMode: "json_object",
-  reasoningEffort: null,
+  reasoningEffort: "none",
 };

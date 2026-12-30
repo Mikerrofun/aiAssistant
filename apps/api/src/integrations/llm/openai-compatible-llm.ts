@@ -129,7 +129,15 @@ async function requestCompletion(config: LlmConfig, messages: ChatMessage[]): Pr
         max_tokens: config.maxTokens,
         messages,
         stream: true,
-        ...(config.reasoningEffort ? { reasoning_effort: config.reasoningEffort } : {}),
+        ...(config.reasoningEffort === "none"
+          ? {
+              reasoning: config.mandatoryReasoning
+                ? { effort: "minimal" }
+                : { enabled: false },
+            }
+          : config.reasoningEffort
+            ? { reasoning_effort: config.reasoningEffort }
+            : {}),
         ...(config.jsonMode ? { response_format: { type: config.jsonMode } } : {}),
         ...(config.providerRouting ? { provider: config.providerRouting } : {}),
       }),
@@ -335,7 +343,7 @@ export const TRANSCRIPT_STEP_LLM_OVERRIDES: LlmConfigOverrides = {
   ttftTimeoutMs: 15_000,
   idleTimeoutMs: 15_000,
   retryAttempts: 2,
-  reasoningEffort: null,
+  reasoningEffort: "none",
 };
 
 export const claudeHubLlm: LlmCallModel = createLlmCallerForCase(

@@ -35,6 +35,9 @@ export type ModelDefinition = {
   kind: "speech-to-text" | "language-model";
   purpose: string;
   providerRouting?: ProviderRoutingPreference;
+  // Mandatory-reasoning endpoints reject `reasoning: { enabled: false }` with HTTP 400;
+  // when true, `"none"` degrades to `reasoning: { effort: "minimal" }`.
+  mandatoryReasoning?: boolean;
 };
 
 export const MODEL_CATALOG = {
@@ -107,6 +110,7 @@ export const MODEL_CATALOG = {
       order: ["wafer/us", "pareto-inference/nvfp4"],
       allow_fallbacks: false,
     },
+    mandatoryReasoning: true,
   },
 } as const satisfies Record<string, ModelDefinition>;
 

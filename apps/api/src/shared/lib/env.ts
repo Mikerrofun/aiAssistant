@@ -80,7 +80,8 @@ export type LlmConfig = {
   maxEdits: number;
   maxEditLength: number;
   costPerMillionTokensUsd: number;
-  reasoningEffort: "minimal" | "low" | "medium" | "high" | null;
+  reasoningEffort: "none" | "minimal" | "low" | "medium" | "high" | null;
+  mandatoryReasoning?: boolean;
   jsonMode: string | null;
   providerRouting?: ProviderRoutingPreference;
 };
@@ -104,7 +105,7 @@ export function getLlmConfigForModel(
 ): LlmConfig {
   const jsonMode = process.env.LLM_JSON_MODE?.trim();
   const requestedEffort = process.env.LLM_REASONING_EFFORT?.trim();
-  const reasoningEfforts = ["minimal", "low", "medium", "high"] as const;
+  const reasoningEfforts = ["none", "minimal", "low", "medium", "high"] as const;
   const reasoningEffort = reasoningEfforts.includes(requestedEffort as (typeof reasoningEfforts)[number])
     ? (requestedEffort as (typeof reasoningEfforts)[number])
     : "medium";
@@ -123,6 +124,7 @@ export function getLlmConfigForModel(
     maxEditLength: Math.max(1, Math.floor(optionalNumber("LLM_MAX_EDIT_LENGTH", 2000))),
     costPerMillionTokensUsd: Math.max(0, optionalNumber("LLM_COST_PER_MILLION_TOKENS_USD", 0.4)),
     reasoningEffort,
+    ...(model.mandatoryReasoning ? { mandatoryReasoning: true } : {}),
     jsonMode: jsonMode === "" || jsonMode === "none" ? null : jsonMode || "json_object",
     ...(model.providerRouting ? { providerRouting: model.providerRouting } : {}),
   };
