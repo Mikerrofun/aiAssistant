@@ -6,6 +6,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   text,
@@ -63,6 +64,7 @@ export const assistantRuns = pgTable(
     error: text("error"),
     pipelineStats: jsonb("pipeline_stats").$type<PipelineStats | null>(),
     costs: jsonb("costs").$type<AssistantCostBreakdown>().notNull().default(sql`'{}'::jsonb`),
+    billedCostUsd: numeric("billed_cost_usd", { precision: 12, scale: 6 }).notNull().default("0.000000"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

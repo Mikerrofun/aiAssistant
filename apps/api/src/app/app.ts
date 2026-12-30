@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { MAX_AUDIO_BYTES } from "@/features/assistant/voice-input/model/config";
 import { getServerConfig } from "@/shared/lib/env";
 import { AppError } from "@/shared/lib/errors";
+import { registerBillingRoutes } from "./routes/billing.routes";
 import { registerModelsRoutes } from "./routes/models.routes";
 import { registerPendingActionsRoutes } from "./routes/pending-actions.routes";
 import { registerProjectNotesRoutes } from "./routes/project-notes.routes";
@@ -78,6 +79,7 @@ export async function createApp(): Promise<FastifyInstance> {
   registerVoiceRoutes(app);
   registerTextRoutes(app);
   registerRunsRoutes(app);
+  registerBillingRoutes(app);
   registerModelsRoutes(app);
   registerSettingsRoutes(app);
   registerProjectsRoutes(app);

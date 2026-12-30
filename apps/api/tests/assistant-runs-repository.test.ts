@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  billing: {
+    chargeRunCostDelta: vi.fn(),
+  },
   state: {
     insertValues: null as Record<string, unknown> | null,
     insertReturning: [] as unknown[],
@@ -12,8 +15,12 @@ const h = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/shared/db/client", () => ({
-  getDb: () => ({
+vi.mock("@/entities/billing/api/billing.repository", () => ({
+  billingRepository: h.billing,
+}));
+
+vi.mock("@/shared/db/client", () => {
+  const db = {
     select: (fields: Record<string, unknown>) => {
       h.state.selectFields = fields;
       return {
@@ -47,12 +54,16 @@ vi.mock("@/shared/db/client", () => ({
         };
       },
     }),
-  }),
-}));
+    transaction: async (callback: (tx: unknown) => Promise<unknown>) => callback(db),
+  };
+  return { getDb: () => db };
+});
 
 import { assistantRunsRepository } from "@/entities/assistant-run/api/assistant-runs.repository";
 
 beforeEach(() => {
+  h.billing.chargeRunCostDelta.mockReset();
+  h.billing.chargeRunCostDelta.mockResolvedValue(0);
   h.state.insertValues = null;
   h.state.insertReturning = [];
   h.state.updateSet = null;
@@ -97,6 +108,7 @@ describe("assistantRunsRepository contracts", () => {
       textBefore: "привет мир",
       costs,
     });
+    expect(h.billing.chargeRunCostDelta).toHaveBeenCalledWith(expect.anything(), "run-1", costs);
   });
 
   it("updates stage routing with validation fields and accumulated costs", async () => {
@@ -134,6 +146,7 @@ describe("assistantRunsRepository contracts", () => {
       stage: "proposing",
       costs,
     });
+    expect(h.billing.chargeRunCostDelta).toHaveBeenCalledWith(expect.anything(), "run-1", costs);
   });
 
   it("fails the run by writing only status and error", async () => {
@@ -167,7 +180,7 @@ describe("assistantRunsRepository contracts", () => {
     ).rejects.toThrow("run_not_processing");
   });
 
-  it("lists run history with minimal fields and applies limit", async () => {
+  it("lists run history with minimal fields including costs and applies limit", async () => {
     const createdAt = new Date("2026-12-24T08:00:00.000Z");
     h.state.selectRows = [
       {
@@ -177,6 +190,7 @@ describe("assistantRunsRepository contracts", () => {
         status: "DONE",
         text: "готовый текст",
         error: null,
+        costs: { speechToText: 0.0001 },
         createdAt,
       },
     ];
@@ -190,9 +204,45 @@ describe("assistantRunsRepository contracts", () => {
       "status",
       "text",
       "error",
+      "costs",
       "createdAt",
     ]);
     expect(h.state.selectLimit).toBe(25);
     expect(rows).toEqual(h.state.selectRows);
+  });
+
+  it("lists billing operations and computes totalCostUsd and billedCostUsd", async () => {
+    const createdAt = new Date("2026-12-24T08:00:00.000Z");
+    h.state.selectRows = [
+      {
+        id: "run-2",
+        source: "voice",
+        stage: "done",
+        status: "DONE",
+        text: "задача",
+        error: null,
+        costs: { speechToText: 0.0001, validationRun: 0.0002, commandRouter: 0.0003 },
+        billedCostUsd: "0.000600",
+        createdAt,
+      },
+    ];
+
+    const rows = await assistantRunsRepository.listBillingOperations("assistant-1", 30);
+
+    expect(h.state.selectLimit).toBe(30);
+    expect(rows).toEqual([
+      {
+        id: "run-2",
+        source: "voice",
+        stage: "done",
+        status: "DONE",
+        text: "задача",
+        error: null,
+        costs: { speechToText: 0.0001, validationRun: 0.0002, commandRouter: 0.0003 },
+        totalCostUsd: 0.0006,
+        billedCostUsd: 0.0006,
+        createdAt,
+      },
+    ]);
   });
 });

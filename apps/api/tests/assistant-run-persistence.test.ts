@@ -12,6 +12,9 @@ const h = vi.hoisted(() => ({
   userSettings: {
     getTimezone: vi.fn(),
   },
+  billing: {
+    chargeRunCostDelta: vi.fn(),
+  },
   runs: {
     createProcessing: vi.fn(),
     updateAfterSpeechToText: vi.fn(),
@@ -45,6 +48,10 @@ vi.mock("@/entities/assistant/api/assistants.repository", () => ({
 
 vi.mock("@/entities/user-settings/api/user-settings.repository", () => ({
   userSettingsRepository: h.userSettings,
+}));
+
+vi.mock("@/entities/billing/api/billing.repository", () => ({
+  billingRepository: h.billing,
 }));
 
 vi.mock("@/entities/assistant-run/api/assistant-runs.repository", () => ({
@@ -236,6 +243,7 @@ beforeEach(() => {
     updatedAt: createdAt,
   });
   h.userSettings.getTimezone.mockResolvedValue("Europe/Moscow");
+  h.billing.chargeRunCostDelta.mockResolvedValue(0);
   h.runs.createProcessing.mockResolvedValue({
     id: "run-1",
     assistantId: "assistant-1",
@@ -319,6 +327,12 @@ describe("runAssistantRun persistence lifecycle", () => {
         taskCreate: 0.0004,
       },
       pipelineStats: null,
+    });
+    expect(h.billing.chargeRunCostDelta).toHaveBeenCalledWith(expect.anything(), "run-1", {
+      speechToText: 0.0001,
+      validationRun: 0.0002,
+      commandRouter: 0.0003,
+      taskCreate: 0.0004,
     });
 
     expect(h.pendingActions.create).toHaveBeenCalledWith(

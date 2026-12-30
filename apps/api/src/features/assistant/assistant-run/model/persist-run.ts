@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { assistantContextRepository } from "@/entities/assistant-context/api/assistant-context.repository";
 import { CONTEXT_WINDOW_LIMIT } from "@/entities/assistant-context/model/window";
 import { assistantRunsRepository } from "@/entities/assistant-run/api/assistant-runs.repository";
+import { billingRepository } from "@/entities/billing/api/billing.repository";
 import { pendingActionsRepository } from "@/entities/pending-action/api/pending-actions.repository";
 import { getDb } from "@/shared/db/client";
 import { assistantRuns } from "@/shared/db/schema";
@@ -68,6 +69,8 @@ export async function finalizeAssistantRun(
         }
         createdAt = existing.createdAt;
       }
+
+      await billingRepository.chargeRunCostDelta(tx, input.runId, input.costs);
 
       let pendingActionId: string | null = null;
       if (input.proposal) {

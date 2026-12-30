@@ -7,6 +7,8 @@ import {
   runCancelRecordingHandler,
   useAssistantRunStore,
 } from "@/entities/assistant-run/model/store";
+import { useAuditStore } from "@/entities/audit/model/store";
+import { useBillingStore } from "@/entities/billing/model/store";
 import { isFocusedRoute } from "@/shared/config/navigation";
 import { Button } from "@/shared/ui/button";
 import { Sheet } from "@/shared/ui/sheet";
@@ -25,6 +27,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const runs = useAssistantRunStore((state) => state.runs);
   const syncActiveOnBoot = useAssistantRunStore((state) => state.syncActiveOnBoot);
   const pollProcessingRuns = useAssistantRunStore((state) => state.pollProcessingRuns);
+  const syncBilling = useBillingStore((state) => state.syncBilling);
+  const syncAssistantRuns = useAuditStore((state) => state.syncAssistantRuns);
   const setAgentActive = useAssistantRunStore((state) => state.setAgentActive);
   const pendingNavigationHref = useAssistantRunStore((state) => state.pendingNavigationHref);
   const clearPendingNavigation = useAssistantRunStore((state) => state.clearPendingNavigation);
@@ -34,7 +38,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void syncActiveOnBoot();
-  }, [syncActiveOnBoot]);
+    void syncBilling();
+    void syncAssistantRuns();
+  }, [syncActiveOnBoot, syncBilling, syncAssistantRuns]);
 
   useEffect(() => {
     setAgentActive(pathname === "/agent");

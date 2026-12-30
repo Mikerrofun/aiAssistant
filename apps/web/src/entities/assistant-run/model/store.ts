@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { useAuditStore } from "@/entities/audit/model/store";
+import { useBillingStore } from "@/entities/billing/model/store";
 import { getApiBaseUrl } from "@/shared/api/base-url";
 import type { AssistantRunHistoryItem } from "./types";
 
@@ -99,6 +101,7 @@ export const useAssistantRunStore = create<AssistantRunState>()(
               }),
             );
 
+            let finishedAny = false;
             set((state) => {
               let runs = state.runs;
               let finishedUnread = false;
@@ -110,6 +113,7 @@ export const useAssistantRunStore = create<AssistantRunState>()(
                 if (!prev) continue; // User already dismissed it.
 
                 if (prev.status === "PROCESSING" && updated.status !== "PROCESSING") {
+                  finishedAny = true;
                   if (!state.isAgentActive) {
                     finishedUnread = true;
                   }
@@ -122,6 +126,11 @@ export const useAssistantRunStore = create<AssistantRunState>()(
                 hasUnread: state.isAgentActive ? false : state.hasUnread || finishedUnread,
               };
             });
+
+            if (finishedAny) {
+              void useBillingStore.getState().syncBilling();
+              void useAuditStore.getState().syncAssistantRuns();
+            }
           } finally {
             activePoll = null;
           }
@@ -146,6 +155,7 @@ export const useAssistantRunStore = create<AssistantRunState>()(
           const body = (await response.json()) as { runs?: AssistantRunHistoryItem[] };
           const incoming = Array.isArray(body.runs) ? body.runs : [];
 
+          let finishedAny = false;
           set((state) => {
             let runs = state.runs;
             let finishedUnread = false;
@@ -154,6 +164,7 @@ export const useAssistantRunStore = create<AssistantRunState>()(
               const existing = runs.find((run) => run.id === item.id);
               if (existing) {
                 if (existing.status === "PROCESSING" && item.status !== "PROCESSING") {
+                  finishedAny = true;
                   if (!state.isAgentActive) finishedUnread = true;
                 }
                 if (existing.status === "PROCESSING") {
@@ -169,6 +180,11 @@ export const useAssistantRunStore = create<AssistantRunState>()(
               hasUnread: state.isAgentActive ? false : state.hasUnread || finishedUnread,
             };
           });
+
+          if (finishedAny) {
+            void useBillingStore.getState().syncBilling();
+            void useAuditStore.getState().syncAssistantRuns();
+          }
         } catch {
           // Offline or API unavailable — keep persisted localStorage results as is.
         }

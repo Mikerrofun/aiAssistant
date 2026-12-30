@@ -1,5 +1,6 @@
 import {
   boolean,
+  numeric,
   pgTable,
   text,
   time,
@@ -16,6 +17,7 @@ export const users = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     email: text("email"),
     displayName: text("display_name"),
+    balanceUsd: numeric("balance_usd", { precision: 12, scale: 6 }).notNull().default("0.985000"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

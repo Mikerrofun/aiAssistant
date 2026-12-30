@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { getDb } from "./client";
-import { assistants, prompts } from "./schema";
+import { assistants, prompts, users } from "./schema";
 import type { AssistantTool } from "./schema";
 
 export const ASSISTANT_TOOLS: AssistantTool[] = [
@@ -175,6 +175,14 @@ export function formatPromptUpsertLog(result: PromptUpsertResult): string {
 
 export async function seedDatabase(): Promise<void> {
   const db = getDb();
+
+  const existingUsers = await db.select({ id: users.id }).from(users).limit(1);
+  if (existingUsers.length === 0) {
+    await db.insert(users).values({
+      displayName: "Основной пользователь",
+      balanceUsd: "0.985000",
+    });
+  }
 
   await db
     .insert(assistants)

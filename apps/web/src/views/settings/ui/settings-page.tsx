@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   Archive,
@@ -12,7 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useBillingStore } from "@/entities/billing/model/store";
-import { formatRubles } from "@/entities/billing/model/types";
+import { formatUsd } from "@/entities/billing/model/types";
 import { useMarketingStore } from "@/entities/marketing/model/store";
 import { useSettingsStore } from "@/entities/settings/model/store";
 import { revealDelay } from "@/shared/lib/motion";
@@ -21,13 +22,25 @@ import { CardList } from "@/shared/ui/card";
 import { ListRow } from "@/shared/ui/list-row";
 import { PageHeading } from "@/shared/ui/page-heading";
 
+const subscribeNoop = () => () => {};
+
 export function SettingsPage() {
+  const isClient = useSyncExternalStore(
+    subscribeNoop,
+    () => true,
+    () => false,
+  );
   const userName = useSettingsStore((state) => state.userName);
   const morningSummaryEnabled = useSettingsStore((state) => state.morningSummaryEnabled);
   const morningSummaryTime = useSettingsStore((state) => state.morningSummaryTime);
   const historyEnabled = useSettingsStore((state) => state.historyEnabled);
   const sources = useMarketingStore((state) => state.sources);
-  const balance = useBillingStore((state) => state.balance);
+  const balanceUsd = useBillingStore((state) => state.balanceUsd);
+  const syncBilling = useBillingStore((state) => state.syncBilling);
+
+  useEffect(() => {
+    void syncBilling();
+  }, [syncBilling]);
 
   const enabledSources = sources.filter((source) => source.enabled).length;
 
@@ -61,7 +74,7 @@ export function SettingsPage() {
             href="/settings/balance"
             icon={<Wallet />}
             title="Баланс и расход"
-            value={formatRubles(balance)}
+            value={isClient ? formatUsd(balanceUsd) : "$0.00"}
             subtitle="на балансе"
           />
           <ListRow

@@ -19,6 +19,7 @@ export type AssistantRun = {
   error: string | null;
   pipelineStats: PipelineStats | null;
   costs: AssistantCostBreakdown;
+  billedCostUsd?: string;
   createdAt: Date;
 };
 
@@ -35,6 +36,7 @@ export type AssistantRunHistoryItem = {
   status: RunStatus;
   text: string | null;
   error: string | null;
+  costs?: AssistantCostBreakdown;
   pendingActionId?: string | null;
   createdAt: Date;
 };
