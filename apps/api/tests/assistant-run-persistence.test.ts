@@ -92,8 +92,11 @@ vi.mock("@/shared/db/client", () => ({
 
 const createdAt = new Date("2026-01-02T03:04:05.000Z");
 
+const longTranscript =
+  "привет мир это достаточно длинная фраза для проверки этапа валидации через языковую модель без пропуска по длине";
+
 const sttResult: SttTranscriptionResult = {
-  text: "привет мир",
+  text: longTranscript,
   modelId: "openai/whisper-large-v3",
   providerId: "openrouter",
   routingProvider: "deepinfra",
@@ -276,35 +279,27 @@ describe("runAssistantRun persistence lifecycle", () => {
     });
 
     expect(h.runs.updateAfterSpeechToText).toHaveBeenCalledWith("run-1", {
-      textBefore: "привет мир",
+      textBefore: longTranscript,
       costs: { speechToText: 0.0001 },
     });
 
+    const expectedAfter = longTranscript.replace("мир", "земля");
     expect(h.runs.updateAfterValidation).toHaveBeenCalledTimes(1);
     const [validationRunId, validationPayload] = h.runs.updateAfterValidation.mock.calls[0];
     expect(validationRunId).toBe("run-1");
     expect(validationPayload).toMatchObject({
-      textAfter: "привет земля",
+      textAfter: expectedAfter,
       llmDiff: [{ input: "мир", replace: "земля" }],
       promptVersion: "2",
-      contentHash: hashTranscript("привет земля"),
+      contentHash: hashTranscript(expectedAfter),
       pipelineStats: null,
       costs: { speechToText: 0.0001, validationRun: 0.0002 },
     });
 
-    expect(h.runs.updateStageAndCosts).toHaveBeenNthCalledWith(1, "run-1", {
+    expect(h.runs.updateStageAndCosts).toHaveBeenCalledTimes(1);
+    expect(h.runs.updateStageAndCosts).toHaveBeenCalledWith("run-1", {
       stage: "proposing",
       costs: { speechToText: 0.0001, validationRun: 0.0002, commandRouter: 0.0003 },
-    });
-    expect(h.runs.updateStageAndCosts).toHaveBeenNthCalledWith(2, "run-1", {
-      stage: "saving",
-      costs: {
-        speechToText: 0.0001,
-        validationRun: 0.0002,
-        commandRouter: 0.0003,
-        taskCreate: 0.0004,
-      },
-      pipelineStats: null,
     });
 
     expect(h.txState.updateSet).toEqual({
@@ -335,7 +330,7 @@ describe("runAssistantRun persistence lifecycle", () => {
       assistantId: "assistant-1",
       runId: "run-1",
       role: "USER",
-      text: "привет земля",
+      text: expectedAfter,
       pendingActionId: "pa-1",
       metadata: { intent: "task.create", projectId: "proj-1" },
     });
@@ -368,7 +363,6 @@ describe("runAssistantRun persistence lifecycle", () => {
       h.runs.updateAfterSpeechToText.mock.invocationCallOrder[0],
       h.runs.updateAfterValidation.mock.invocationCallOrder[0],
       h.runs.updateStageAndCosts.mock.invocationCallOrder[0],
-      h.runs.updateStageAndCosts.mock.invocationCallOrder[1],
       h.pendingActions.create.mock.invocationCallOrder[0],
       h.context.insertInContext.mock.invocationCallOrder[0],
     ];
@@ -379,8 +373,8 @@ describe("runAssistantRun persistence lifecycle", () => {
       status: "DONE",
       createdAt,
       source: "voice",
-      textBefore: "привет мир",
-      text: "привет земля",
+      textBefore: longTranscript,
+      text: expectedAfter,
       pendingActionId: "pa-1",
     });
   });
@@ -413,7 +407,7 @@ describe("runAssistantRun persistence lifecycle", () => {
       status: "DONE",
       stage: "done",
       error: null,
-      costs: { validationRun: 0.0002, commandRouter: 0.0003 },
+      costs: { commandRouter: 0.0003 },
       pipelineStats: null,
     });
     expect(result.pendingActionId).toBeNull();

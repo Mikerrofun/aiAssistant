@@ -4,7 +4,8 @@ import { tasks } from "@/shared/db/schema";
 import type { FindSimilarTasksInput, SimilarActiveTask } from "../model/types";
 
 const DEFAULT_SIMILAR_LIMIT = 5;
-const DEFAULT_MIN_TRGM_SIMILARITY = 0.2;
+const DEFAULT_MIN_TRGM_SIMILARITY = 0.45;
+const FTS_MIN_TRGM_OVERLAP = 0.3;
 
 export const tasksRepository = {
   async findSimilarActiveTasks(input: FindSimilarTasksInput): Promise<SimilarActiveTask[]> {
@@ -23,11 +24,13 @@ export const tasksRepository = {
       word_similarity(${query}, ${tasks.title}),
       word_similarity(${query}, coalesce(${tasks.description}, ''))
     )`;
+    // Require meaningful trigram overlap even on FTS hits so single shared words do not flag false duplicates.
+    const strongFtsMatch = sql`${ftsMatch} AND ${trgmScore} >= ${FTS_MIN_TRGM_OVERLAP}`;
     const combinedScore = sql<number>`LEAST(
       1.0,
       GREATEST(
         ${trgmScore},
-        CASE WHEN ${ftsMatch} THEN GREATEST(0.45, LEAST(1.0, ${ftsRank} * 2.0)) ELSE 0 END
+        CASE WHEN ${strongFtsMatch} THEN GREATEST(0.55, LEAST(1.0, ${ftsRank} * 2.0)) ELSE 0 END
       )
     )::double precision`;
 
@@ -38,7 +41,7 @@ export const tasksRepository = {
       scopeConditions.push(inArray(tasks.projectId, input.projectIds));
     }
 
-    const matchCondition = or(ftsMatch, sql`${trgmScore} >= ${minSimilarity}`);
+    const matchCondition = or(strongFtsMatch, sql`${trgmScore} >= ${minSimilarity}`);
 
     const rows = await getDb()
       .select({

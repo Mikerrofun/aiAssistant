@@ -1,7 +1,7 @@
 import type { Assistant } from "@/entities/assistant/model/types";
 import type { AssistantRunHistoryItem } from "@/entities/assistant-run/model/types";
 import { userSettingsRepository } from "@/entities/user-settings/api/user-settings.repository";
-import { runCommandRun } from "../command-run";
+import { prefetchCommandRunData, runCommandRun } from "../command-run";
 import type { CommandRunDeps, CommandRunResult } from "../command-run/model/types";
 import type { AssistantCostBreakdown, PipelineStats } from "../models/types";
 import {
@@ -68,6 +68,19 @@ async function executeAssistantRun(
   input: AssistantRunInput,
 ): Promise<AssistantRunResult> {
   const costs: AssistantCostBreakdown = {};
+  // Prefetch read-only CommandRun data (timezone, projects, context, prompts)
+  // concurrently with VoiceRun while keeping the VoiceStep -> CommandRun boundary intact.
+  const commandPrefetchPromise = Promise.all([
+    userSettingsRepository.getTimezone(),
+    prefetchCommandRunData(
+      {
+        assistantId: assistant.id,
+        contextTtlMinutes: assistant.contextTtlMinutes,
+      },
+      input.commandDeps,
+    ),
+  ]).catch(() => null);
+
   const observers: VoiceRunObservers = {
     onTranscript: async (event) => {
       costs.speechToText = event.speechToText.usage.costUsd;
@@ -137,13 +150,16 @@ async function executeAssistantRun(
 
   let commandRun: CommandRunResult;
   try {
-    const timezone = await userSettingsRepository.getTimezone();
+    const prefetchedTuple = await commandPrefetchPromise;
+    const timezone = prefetchedTuple?.[0] ?? (await userSettingsRepository.getTimezone());
+    const prefetched = prefetchedTuple?.[1];
     commandRun = await runCommandRun(
       {
         assistantId: assistant.id,
         contextTtlMinutes: assistant.contextTtlMinutes,
         textAfter: validationRun.textAfter,
         timezone,
+        prefetched,
         onStageChange: async (stage, partialCosts) => {
           await persistStageProgress(runId, {
             stage,
@@ -178,12 +194,6 @@ async function executeAssistantRun(
   const finalPipelineStats = mergePipelineStats(validationPipelineStats, commandRun.pipelineStats);
 
   try {
-    await persistStageProgress(runId, {
-      stage: ASSISTANT_RUN_STAGE.saving,
-      costs: finalCosts,
-      pipelineStats: finalPipelineStats,
-    });
-
     const { createdAt, pendingActionId } = await finalizeAssistantRun({
       assistantId: assistant.id,
       runId,

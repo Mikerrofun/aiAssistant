@@ -10,9 +10,15 @@ const nullableTrimmedString = z
     return trimmed.length > 0 ? trimmed : null;
   });
 
+const normalizedLowercase = (value: unknown) =>
+  typeof value === "string" ? value.trim().toLowerCase() : value;
+
+const normalizedUppercase = (value: unknown) =>
+  typeof value === "string" ? value.trim().toUpperCase() : value;
+
 const routerProjectCandidateSchema = z.object({
   projectId: z.string().trim().min(1),
-  confidence: z.enum(["high", "medium", "low"]).catch("medium"),
+  confidence: z.preprocess(normalizedLowercase, z.enum(["high", "medium", "low"]).catch("medium")),
   reason: z
     .string()
     .nullable()
@@ -21,13 +27,13 @@ const routerProjectCandidateSchema = z.object({
 });
 
 export const routerOutputSchema = z.object({
-  intent: z.enum(["task.create", "unknown"]),
+  intent: z.preprocess(normalizedLowercase, z.enum(["task.create", "unknown"])),
   projectId: nullableTrimmedString,
   projectCandidates: z
     .array(routerProjectCandidateSchema)
+    .nullable()
     .optional()
-    .default([])
-    .transform((items) => items.slice(0, 2)),
+    .transform((items) => (items ?? []).slice(0, 2)),
   searchKeywords: z
     .string()
     .nullable()
@@ -46,9 +52,7 @@ export const taskCreateLlmOutputSchema = z.object({
     .optional()
     .transform((value) => value === true),
   priority: z
-    .enum(["NORMAL", "URGENT"])
-    .nullable()
-    .optional()
+    .preprocess(normalizedUppercase, z.enum(["NORMAL", "URGENT"]).nullable().optional())
     .transform((value) => value ?? "NORMAL"),
   clarificationQuestion: nullableTrimmedString,
 });

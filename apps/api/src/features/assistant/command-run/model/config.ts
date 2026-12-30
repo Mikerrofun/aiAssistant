@@ -13,7 +13,8 @@ export const DEFAULT_TIMEZONE = "Europe/Moscow";
 
 export const SIMILAR_TASKS_LIMIT = 5;
 export const DUPLICATE_WARNING_MAX = 3;
-export const SIMILAR_TASK_MIN_SCORE = 0.25;
+// High similarity floor so warnings only trigger on near-exact duplicate tasks.
+export const SIMILAR_TASK_MIN_SCORE = 0.55;
 export const NEAR_DATE_WINDOW_DAYS = 2;
 
 export const COMMAND_JSON_MAX_ATTEMPTS = 2;
@@ -21,6 +22,9 @@ export const COMMAND_JSON_MAX_ATTEMPTS = 2;
 export const ROUTER_LLM_OVERRIDES: LlmConfigOverrides = {
   temperature: 0,
   maxTokens: 1024,
+  ttftTimeoutMs: 15_000,
+  idleTimeoutMs: 15_000,
+  retryAttempts: 2,
   jsonMode: "json_object",
   reasoningEffort: null,
 };
@@ -28,6 +32,9 @@ export const ROUTER_LLM_OVERRIDES: LlmConfigOverrides = {
 export const TASK_CREATE_LLM_OVERRIDES: LlmConfigOverrides = {
   temperature: 0,
   maxTokens: 1536,
+  ttftTimeoutMs: 15_000,
+  idleTimeoutMs: 15_000,
+  retryAttempts: 2,
   jsonMode: "json_object",
   reasoningEffort: null,
 };

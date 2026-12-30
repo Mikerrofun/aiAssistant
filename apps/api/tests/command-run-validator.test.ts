@@ -238,7 +238,7 @@ describe("validateTaskDraft", () => {
         dueDate: "2027-01-25",
         dueTime: null,
         status: "IN_PROGRESS",
-        score: 0.5,
+        score: 0.56,
       },
       {
         id: "task-low-score",
@@ -247,7 +247,7 @@ describe("validateTaskDraft", () => {
         dueDate: "2027-01-05",
         dueTime: null,
         status: "IN_PROGRESS",
-        score: 0.1,
+        score: 0.4,
       },
     ];
 

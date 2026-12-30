@@ -23,7 +23,10 @@
 
 - **Схема БД (`apps/api/src/shared/db/schema/`):** таблицы `projects` (с полем `profile`), `tasks` (с `project_id NOT NULL`, `date_approximate`, GIN-индексами `tasks_search_fts_idx`, `tasks_title_trgm_idx`, `tasks_description_trgm_idx`), `pending_actions` (с `candidates` и enum `pending_action_status`), `assistant_context` (с `role`, `pending_action_id`, `metadata` и уникальным частичным индексом `assistant_context_run_unique_idx` по `(run_id, role) WHERE run_id IS NOT NULL`) и `user_settings` (`timezone`) уже существовали в БД и Drizzle-схеме.
 - **Оркестратор `AssistantRun` (`apps/api/src/features/assistant/assistant-run/`):** использованы существующие точки входа `runAssistantRun` / `enqueueAssistantRun`, создание записи `PROCESSING`, `safeFailRun` (переводит `status` в `FAILED` без затирания накопленных `stage`, `textAfter` и `costs`), а также паттерн инкрементальной записи прогресса через `withDbRetry`.
-- **LLM-транспорт и реестр моделей:** расширены существующие `apps/api/src/integrations/llm/openai-compatible-llm.ts` (SSE-стриминг с `ttftTimeoutMs`, `idleTimeoutMs`, `withRetry` и `chatCompletionWithFallback`) и `apps/api/src/features/assistant/models/registry.ts` — повторная реализация HTTP/SSE-клиента не потребовалась.
+- **Модели и LLM-транспорт (`apps/api/src/features/assistant/models/registry.ts`, `openai-compatible-llm.ts`, `env.ts`):**
+  - `transcriptStep` переведён на OpenRouter: `deepseek/deepseek-v4.1-flash-1017` (`sail-research → cohere`) → `deepseek/deepseek-v4.1-flash-1214` (`anyscale → modelrun/fp4`) → `z-ai/glm-5.3-flash` (`wafer/us → pareto-inference/nvfp4`), с `ttftTimeoutMs = 15_000`, `idleTimeoutMs = 15_000`, `retryAttempts = 2`, `reasoningEffort = null`.
+  - В `ValidationRun` добавлен порог `SKIP_LLM_VALIDATION_MAX_CHARS = 100`: если после `Cleaner + Autofix` нет ошибок (`autofix.validation.ok === true`) и длина текста `≤ 100` символов, LLM-шаг валидации пропускается.
+  - Для `commandRouter` и `taskCreate` используется цепочка OpenRouter `DS_1214 → DS_1017 → GLM` с теми же таймаутами `15_000` мс и `retryAttempts = 2`.
 - **Промпты и сидирование:** загрузка промптов через `promptsRepository.getByName` и авто-версионируемый сид `upsertPromptWithAutoVersion` в `apps/api/src/shared/db/seed.ts` переиспользованы для `assistant_router` и `agent_task_create`.
 - **Фронтенд (`apps/web`):** отображение стадий и ошибок прогона на `/agent` и `/settings/audit` уже работало через `AssistantRunStage` и словари подписей — добавлены новые стадии `routing`, `proposing` и коды ошибок `CommandRun`.
 
@@ -93,7 +96,7 @@ export type AssistantStageKey =
   | "taskCreate";
 ```
 
-В `apps/api/src/features/assistant/models/registry.ts` в `MODEL_CATALOG` добавлены три OpenRouter-модели для кейсов `commandRouter` и `taskCreate` (цепочка `transcriptStep` на `claudehub` оставлена без изменений):
+В `apps/api/src/features/assistant/models/registry.ts` в `MODEL_CATALOG` добавлены три OpenRouter-модели, используемые в `commandRouter`, `taskCreate` (`DS_1214 → DS_1017 → GLM`) и `transcriptStep` (`DS_1017 → DS_1214 → GLM`):
 
 1. `deepseek/deepseek-v4.1-flash-1214` — `providerRouting: { order: ["anyscale", "modelrun/fp4"], allow_fallbacks: false }`
 2. `deepseek/deepseek-v4.1-flash-1017` — `providerRouting: { order: ["sail-research", "cohere"], allow_fallbacks: false }`
@@ -113,7 +116,7 @@ export type AssistantStageKey =
 ### 4.2. Read-only репозитории и сущности БД
 
 - **`projectsRepository.listActiveForRouting()`** (`apps/api/src/entities/project/api/projects.repository.ts`): выбирает `id`, `name`, `description`, `profile` для проектов с `is_active = true AND archived_at IS NULL`, отсортированных по `name ASC`.
-- **`tasksRepository.findSimilarActiveTasks(input)`** (`apps/api/src/entities/task/api/tasks.repository.ts`): ищет до `limit` (по умолчанию 5, максимум 20) активных незавершённых задач (`status = 'IN_PROGRESS' AND is_active = true`), ограничивая область по `projectId` или `projectIds` (если переданы). Комбинирует PostgreSQL FTS (`to_tsvector('russian', coalesce(title, '') || ' ' || coalesce(description, '')) @@ plainto_tsquery('russian', query)`) и `pg_trgm` (`GREATEST(similarity(title, query), word_similarity(query, title), word_similarity(query, coalesce(description, ''))) >= minTrgmSimilarity`). Итоговый `score` приводится к диапазону `[0, 1]` (при FTS-совпадении минимум `0.45`), выдача сортируется по `score DESC, updated_at DESC`.
+- **`tasksRepository.findSimilarActiveTasks(input)`** (`apps/api/src/entities/task/api/tasks.repository.ts`): ищет до `limit` (по умолчанию 5, максимум 20) активных незавершённых задач (`status = 'IN_PROGRESS' AND is_active = true`), ограничивая область по `projectId` или `projectIds` (если переданы). Комбинирует PostgreSQL FTS (`to_tsvector('russian', ...) @@ plainto_tsquery('russian', query)`) с обязательным минимальным триграммным пересечением (`trgmScore >= 0.3`) и `pg_trgm` (`>= 0.45`), чтобы отсекать ложные совпадения по одному слову. Итоговый `score` приводится к `[0, 1]`, выдача сортируется по `score DESC, updated_at DESC`.
 - **`userSettingsRepository.getTimezone(fallback)`** (`apps/api/src/entities/user-settings/api/user-settings.repository.ts`): читает последнюю запись `user_settings.timezone`, валидирует IANA-идентификатор через `Intl.DateTimeFormat`, при отсутствии записи или ошибке возвращает `Europe/Moscow`.
 - **`assistantContextRepository`** (`apps/api/src/entities/assistant-context/api/assistant-context.repository.ts`):
   - `insertInContext(executor, input)` принимает `role` (по умолчанию `"USER"`), `pendingActionId` и `metadata` и использует `.onConflictDoNothing()`.
@@ -153,13 +156,13 @@ export async function runCommandRun(
   }
 
   const handler = ACTION_HANDLERS[routerStep.router.intent];
-  const retrieved = await handler.retrieve(handlerContext);
-
-  if (input.onStageChange) {
-    await input.onStageChange("proposing", { ...costs });
-  }
-
-  const proposed = await handler.propose(handlerContext, retrieved);
+  const [retrieved, proposed] = await Promise.all([
+    handler.retrieve(handlerContext),
+    handler.propose(handlerContext, []),
+    input.onStageChange
+      ? Promise.resolve(input.onStageChange("proposing", { ...costs })).catch(() => {})
+      : Promise.resolve(),
+  ]);
   costs[handler.stageKey] = proposed.costUsd;
   /* ... */
   const proposal = handler.validateDraft(handlerContext, retrieved, proposed.draft);
@@ -204,7 +207,7 @@ export async function runCommandRun(
    - `missingFields` собирает отсутствующие `"title"`, `"projectId"`, `"dueDate"`.
    - Статус черновика: при наличии **любого** элемента в `missingFields` (включая отсутствие `dueDate`) ставится `"NEEDS_CLARIFICATION"`, иначе `"PENDING"`.
    - При `"NEEDS_CLARIFICATION"` сохраняется `draft.clarificationQuestion` или генерируется детерминированный вопрос по `missingFields`; при `"PENDING"` поле равно `null`.
-   - Похожие задачи с `score >= 0.25` проверяются на близость даты (`sameOrNearDate: true` при разнице `≤ 2` дней), сортируются по приоритету `sameOrNearDate DESC, score DESC`, обрезаются до 3 записей и попадают в неблокирующие `payload.warnings` (`code: "similar_task_found"`) и `candidates` (`kind: "similar_task"`).
+   - Похожие задачи с `score >= 0.55` (только близкие/точные пересечения) проверяются на близость даты (`sameOrNearDate: true` при разнице `≤ 2` дней), сортируются по приоритету `sameOrNearDate DESC, score DESC`, обрезаются до 3 записей и попадают в неблокирующие `payload.warnings` (`code: "similar_task_found"`) и `candidates` (`kind: "similar_task"`).
    - Если `!projectId` или `router.projectCandidates.length > 1`, в `candidates` добавляются элементы `{ kind: "project", projectId, name, confidence, reason }`.
    - `expiresAt` вычисляется строго как `now + 12 часов` (`PENDING_ACTION_TTL_MS`), формируется краткое `assistantSummary` для диалогового контекста.
 
@@ -212,11 +215,10 @@ export async function runCommandRun(
 
 В `apps/api/src/features/assistant/assistant-run/index.ts` после `persistValidationResult` (который переводит `stage` в `"routing"` и фиксирует `textAfter` с накопленными `costs`):
 
-1. Читается таймзона через `userSettingsRepository.getTimezone()`.
-2. Запускается `runCommandRun` с observer `onStageChange("proposing", partialCosts)` → `persistStageProgress(runId, { stage: "proposing", costs })`.
+1. Параллельно с запуском `VoiceRun` (`executeAssistantRun`) запускается префетч read-only данных для `CommandRun` (`userSettingsRepository.getTimezone()`, `projects`, `recentContext`, промпты `assistant_router` и `agent_task_create`).
+2. После `persistValidationResult` (который переводит `stage` в `"routing"`) запускается `runCommandRun` с уже загруженными `prefetched`-данными и неблокирующим observer `onStageChange("proposing", partialCosts)` → `persistStageProgress`.
 3. Объединяются `finalCosts` (`speechToText`, `validationRun`, `commandRouter`, `taskCreate`) и `finalPipelineStats`.
-4. Перед финальной транзакцией вызывается `persistStageProgress(runId, { stage: "saving", costs: finalCosts, pipelineStats: finalPipelineStats })`, чтобы при сбое транзакции в БД сохранились и стадия `saving`, и итоговые затраты LLM.
-5. Вызывается `finalizeAssistantRun` (`apps/api/src/features/assistant/assistant-run/model/persist-run.ts`):
+4. Напрямую вызывается `finalizeAssistantRun` (`apps/api/src/features/assistant/assistant-run/model/persist-run.ts`) без лишнего промежуточного `UPDATE stage = 'saving'`:
 
 ```ts
 // apps/api/src/features/assistant/assistant-run/model/persist-run.ts
@@ -288,7 +290,7 @@ export async function finalizeAssistantRun(
 #### Промпты и синхронизация фронтенда
 
 - Тексты промптов хранятся в `docs/Prompt/AssistantRouter.md` и `docs/Prompt/AgentTaskCreate.md` (блок ```` ```text ````) и загружаются в таблицу `prompts` через `seedDatabase()` в `apps/api/src/shared/db/seed.ts` с авто-инкрементом `file_version`.
-- В `apps/web/src/entities/assistant-run/model/types.ts`, `apps/web/src/entities/audit/model/types.ts` и `apps/web/src/entities/audit/lib/assistant-runs-api.ts` тип `AssistantRunStage` дополнен значениями `"routing"` и `"proposing"`, добавлены подписи стадий и тексты ошибок `command_failed` и `command_config_error`.
+- В `apps/web/src/entities/assistant-run/model/types.ts`, `apps/web/src/entities/audit/model/types.ts` и `apps/web/src/entities/audit/lib/assistant-runs-api.ts` тип `AssistantRunStage` дополнен значениями `"routing"` и `"proposing"`, добавлены подписи стадий и тексты ошибок `command_failed` и `command_config_error`; интервал поллинга `POLL_INTERVAL_MS` в `apps/web/src/widgets/app-shell/ui/app-shell.tsx` снижен с 2000 мс до 900 мс.
 
 ---
 

@@ -272,7 +272,9 @@ export async function chatCompletion(input: {
   config?: LlmConfig;
 }): Promise<ChatCompletionResult> {
   const config = input.config ?? getLlmConfig();
-  return withRetry(() => requestCompletion(config, input.messages));
+  return withRetry(() => requestCompletion(config, input.messages), {
+    attempts: config.retryAttempts,
+  });
 }
 
 export type LlmCompletionFn = (
@@ -328,4 +330,15 @@ export function createLlmCallerForCase(
   };
 }
 
-export const claudeHubLlm: LlmCallModel = createLlmCallerForCase("transcriptStep");
+export const TRANSCRIPT_STEP_LLM_OVERRIDES: LlmConfigOverrides = {
+  temperature: 0,
+  ttftTimeoutMs: 15_000,
+  idleTimeoutMs: 15_000,
+  retryAttempts: 2,
+  reasoningEffort: null,
+};
+
+export const claudeHubLlm: LlmCallModel = createLlmCallerForCase(
+  "transcriptStep",
+  TRANSCRIPT_STEP_LLM_OVERRIDES,
+);

@@ -124,13 +124,15 @@ const COMMAND_RUN_MODELS: readonly ModelDefinition[] = [
   MODEL_CATALOG["z-ai/glm-5.3-flash"],
 ];
 
+const TRANSCRIPT_STEP_MODELS: readonly ModelDefinition[] = [
+  MODEL_CATALOG["deepseek/deepseek-v4.1-flash-1017"],
+  MODEL_CATALOG["deepseek/deepseek-v4.1-flash-1214"],
+  MODEL_CATALOG["z-ai/glm-5.3-flash"],
+];
+
 export const BASE_CASES: Record<ModelCase, ProfileCaseChain> = {
   transcriptStep: {
-    models: [
-      MODEL_CATALOG["deepseek-v4.1-flash-1017"],
-      MODEL_CATALOG["Qwen-3.8-Max"],
-      MODEL_CATALOG["kimi-k3.1-pro"],
-    ],
+    models: TRANSCRIPT_STEP_MODELS,
   },
   commandRouter: {
     models: COMMAND_RUN_MODELS,

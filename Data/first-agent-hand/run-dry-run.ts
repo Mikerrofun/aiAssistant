@@ -126,7 +126,7 @@ function mockFindSimilarActiveTasks(input: FindSimilarTasksInput): SimilarActive
       const score = hits / tokens.length;
       return { ...task, score };
     })
-    .filter((item) => item.score >= 0.25)
+    .filter((item) => item.score >= 0.55)
     .sort((a, b) => b.score - a.score)
     .slice(0, input.limit ?? 5);
 }
@@ -439,35 +439,54 @@ async function runScenarios() {
 }
 
 async function runFullE2eWithoutDb() {
-  console.log("\n=== 3. Сквозной прогон ValidationRun (ClaudeHub) -> CommandRun (OpenRouter), без записи в БД ===");
-  const rawInput = "эээ ну короче завтра в 16 00 надо созвониться с прорабом по смете электрики";
-  const start = Date.now();
+  console.log("\n=== 3. Сквозной прогон ValidationRun (OpenRouter DS_1017 / short bypass) -> CommandRun (OpenRouter), без записи в БД ===");
 
-  const validation = await runValidationRun(rawInput, {
-    prompts: {
-      getByName: async (name) =>
-        name === "voice_validation" ? { text: voiceValidationPromptText, fileVersion: "2" } : null,
-    },
-    callModel: claudeHubLlm,
-  });
-
-  const command = await runCommandRun(
+  const cases = [
     {
-      assistantId: "dry-run-assistant",
-      contextTtlMinutes: 180,
-      textAfter: validation.textAfter,
-      now: NOW,
-      timezone: TIMEZONE,
+      label: "Короткий текст (<=100 симв., пропуск LLM ValidationRun)",
+      rawInput: "эээ ну короче завтра в 16 00 надо созвониться с прорабом по смете электрики",
     },
-    makeLiveDeps(),
-  );
+    {
+      label: "Длинный текст (>100 симв., OpenRouter DS_1017 ValidationRun)",
+      rawInput:
+        "эээ ну короче запиши задачу на завтра в 16 00 надо созвониться с прорабом по смете черновой электрики и уточнить сроки сдачи щитка и розеток",
+    },
+  ];
 
-  const ms = Date.now() - start;
-  console.log(`rawText:   "${rawInput}"`);
-  console.log(`textAfter: "${validation.textAfter}" (validation cost: $${(validation.costs.validationRun ?? 0).toFixed(6)})`);
-  console.log(`command:   intent=${command.intent}, status=${command.proposal?.status}, project="${command.proposal?.payload.projectName}", title="${command.proposal?.payload.title}", due=${command.proposal?.payload.dueDate} ${command.proposal?.payload.dueTime ?? ""}`);
-  console.log(`warnings:  ${command.proposal?.payload.warnings.map((w) => w.message).join("; ") || "none"}`);
-  console.log(`total time: ${ms}ms | costs: validation=$${(validation.costs.validationRun ?? 0).toFixed(6)}, router=$${(command.costs.commandRouter ?? 0).toFixed(6)}, taskCreate=$${(command.costs.taskCreate ?? 0).toFixed(6)}`);
+  for (const testCase of cases) {
+    const start = Date.now();
+    const validationStart = Date.now();
+    const validation = await runValidationRun(testCase.rawInput, {
+      prompts: {
+        getByName: async (name) =>
+          name === "voice_validation" ? { text: voiceValidationPromptText, fileVersion: "3" } : null,
+      },
+      callModel: claudeHubLlm,
+    });
+    const validationMs = Date.now() - validationStart;
+
+    const commandStart = Date.now();
+    const command = await runCommandRun(
+      {
+        assistantId: "dry-run-assistant",
+        contextTtlMinutes: 180,
+        textAfter: validation.textAfter,
+        now: NOW,
+        timezone: TIMEZONE,
+      },
+      makeLiveDeps(),
+    );
+    const commandMs = Date.now() - commandStart;
+    const totalMs = Date.now() - start;
+
+    console.log(`\n[${testCase.label}]`);
+    console.log(`  rawText:    "${testCase.rawInput}"`);
+    console.log(`  textAfter:  "${validation.textAfter}" (validation=${validationMs}ms, llmUsed=${validation.steps.llmRun !== null}, cost=$${(validation.costs.validationRun ?? 0).toFixed(6)})`);
+    console.log(`  command:    intent=${command.intent}, status=${command.proposal?.status}, project="${command.proposal?.payload.projectName}", title="${command.proposal?.payload.title}", due=${command.proposal?.payload.dueDate} ${command.proposal?.payload.dueTime ?? ""} (${commandMs}ms)`);
+    console.log(`  warnings:   ${command.proposal?.payload.warnings.map((w) => w.message).join("; ") || "none"}`);
+    console.log(`  stats:      ${JSON.stringify(command.pipelineStats)}`);
+    console.log(`  total time: ${totalMs}ms | costs: validation=$${(validation.costs.validationRun ?? 0).toFixed(6)}, router=$${(command.costs.commandRouter ?? 0).toFixed(6)}, taskCreate=$${(command.costs.taskCreate ?? 0).toFixed(6)}`);
+  }
 }
 
 async function main() {

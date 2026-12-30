@@ -17,17 +17,18 @@ import {
 import type { LlmConfig } from "@/integrations/llm/config";
 import { AdapterError, ConfigError } from "@/shared/lib/errors";
 
-const primaryModel = MODEL_CATALOG["deepseek-v4.1-flash-1017"];
+const primaryModel = MODEL_CATALOG["deepseek/deepseek-v4.1-flash-1017"];
 const chain = BASE_CASES.transcriptStep.models;
 
 const config: LlmConfig = {
   baseUrl: "https://claudehub.test/v1",
   apiKey: "test-claudehub-key",
-  model: primaryModel.id,
+  model: "deepseek-v4.1-flash-1017",
   temperature: 0,
   maxTokens: 4096,
   ttftTimeoutMs: 1000,
   idleTimeoutMs: 1000,
+  retryAttempts: 3,
   maxRepairAttempts: 3,
   maxEdits: 200,
   maxEditLength: 2000,
@@ -53,6 +54,7 @@ function successfulCompletion(model: string): ChatCompletionResult {
 beforeEach(() => {
   vi.stubEnv("CLAUDEHUB_API_KEY", "test-claudehub-key");
   vi.stubEnv("CLAUDEHUB_BASE_URL", "https://claudehub.test/v1");
+  vi.stubEnv("OPENROUTER_API_KEY", "test-openrouter-key");
 });
 
 afterEach(() => {
@@ -191,7 +193,7 @@ describe("LLM fallback chain", () => {
     expect(result.attemptedModels).toEqual([primaryModel.id]);
   });
 
-  it("falls back to Qwen-3.8-Max when the primary model fails", async () => {
+  it("falls back to DS_1214 when the primary transcriptStep model fails", async () => {
     const calls: string[] = [];
     const complete: LlmCompletionFn = async (_messages, cfg) => {
       calls.push(cfg.model);
@@ -206,10 +208,10 @@ describe("LLM fallback chain", () => {
       complete,
     );
 
-    expect(calls).toEqual([primaryModel.id, "Qwen-3.8-Max"]);
-    expect(result.model).toBe("Qwen-3.8-Max");
+    expect(calls).toEqual([primaryModel.id, "deepseek/deepseek-v4.1-flash-1214"]);
+    expect(result.model).toBe("deepseek/deepseek-v4.1-flash-1214");
     expect(result.fallbackUsed).toBe(true);
-    expect(result.attemptedModels).toEqual([primaryModel.id, "Qwen-3.8-Max"]);
+    expect(result.attemptedModels).toEqual([primaryModel.id, "deepseek/deepseek-v4.1-flash-1214"]);
   });
 
   it("throws after all models in the chain are exhausted", async () => {
@@ -221,12 +223,12 @@ describe("LLM fallback chain", () => {
 
     await expect(
       chatCompletionWithFallback({ messages: [{ role: "user", content: "test" }] }, complete),
-    ).rejects.toThrow("kimi-k3.1-pro failed");
+    ).rejects.toThrow("z-ai/glm-5.3-flash failed");
     expect(calls).toEqual(chain.map((model) => model.id));
   });
 
   it("does not mask ConfigError with fallback", async () => {
-    vi.stubEnv("CLAUDEHUB_API_KEY", "");
+    vi.stubEnv("OPENROUTER_API_KEY", "");
     const complete = vi.fn<LlmCompletionFn>();
 
     await expect(
@@ -235,7 +237,7 @@ describe("LLM fallback chain", () => {
     expect(complete).not.toHaveBeenCalled();
   });
 
-  it("retries the primary model three times before switching to the next model", async () => {
+  it("retries the primary model twice before switching to the next model", async () => {
     vi.useFakeTimers();
     let primaryAttempts = 0;
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
@@ -253,12 +255,11 @@ describe("LLM fallback chain", () => {
 
     const promise = claudeHubLlm({ messages: [{ role: "user", content: "test" }] });
     await vi.advanceTimersByTimeAsync(1000);
-    await vi.advanceTimersByTimeAsync(1000);
     const result = await promise;
 
-    expect(primaryAttempts).toBe(3);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(result.model).toBe("Qwen-3.8-Max");
+    expect(primaryAttempts).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(result.model).toBe("deepseek/deepseek-v4.1-flash-1214");
     expect(result.fallbackUsed).toBe(true);
   });
 

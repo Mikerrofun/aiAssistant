@@ -6,6 +6,7 @@ import { formatProjectsForPrompt, formatRecentContextForPrompt } from "../lib/fo
 import { callStructuredLlm } from "../lib/structured-llm";
 import { COMMAND_PROMPT_NAMES } from "../model/config";
 import { routerOutputSchema } from "../model/schemas";
+import type { PromptLookup } from "@/features/assistant/voice-input/validation-run/types";
 import type {
   CommandPromptRepository,
   RouterOutput,
@@ -18,6 +19,7 @@ export type RunRouterInput = {
   recentContext: readonly AssistantContextEntry[];
   prompts: CommandPromptRepository;
   callModel: LlmCallModel;
+  prefetchedPrompt?: PromptLookup | null;
 };
 
 export type RunRouterResult = {
@@ -67,7 +69,10 @@ function sanitizeRouterProjects(
 }
 
 export async function runRouter(input: RunRouterInput): Promise<RunRouterResult> {
-  const prompt = await input.prompts.getByName(COMMAND_PROMPT_NAMES.router);
+  const prompt =
+    input.prefetchedPrompt !== undefined
+      ? input.prefetchedPrompt
+      : await input.prompts.getByName(COMMAND_PROMPT_NAMES.router);
   if (!prompt) {
     throw new CommandPipelineError("prompt_not_configured");
   }

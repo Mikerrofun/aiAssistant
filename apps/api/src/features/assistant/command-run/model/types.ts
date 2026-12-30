@@ -64,6 +64,13 @@ export type CommandRunStageObserver = (
   partialCosts: AssistantCostBreakdown,
 ) => Promise<void> | void;
 
+export type CommandRunPrefetchedData = {
+  projects?: ActiveProjectForRouting[];
+  recentContext?: AssistantContextEntry[];
+  routerPrompt?: PromptLookup | null;
+  taskCreatePrompt?: PromptLookup | null;
+};
+
 export type CommandRunInput = {
   assistantId: string;
   contextTtlMinutes: number;
@@ -71,6 +78,7 @@ export type CommandRunInput = {
   now?: Date;
   timezone?: string;
   onStageChange?: CommandRunStageObserver;
+  prefetched?: CommandRunPrefetchedData;
 };
 
 export type CommandPromptRepository = {
@@ -105,6 +113,7 @@ export type ActionHandlerContext = {
   deps: CommandRunDeps;
   costs: AssistantCostBreakdown;
   onStageChange?: CommandRunStageObserver;
+  prefetchedTaskCreatePrompt?: PromptLookup | null;
 };
 
 export type ActionHandlerProposeResult<TDraft> = {

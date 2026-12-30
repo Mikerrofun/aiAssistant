@@ -7,6 +7,7 @@ import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant
 import { createLlmCallerForCase } from "@/integrations/llm/openai-compatible-llm";
 import { ACTION_HANDLERS } from "./handlers/registry";
 import {
+  COMMAND_PROMPT_NAMES,
   DEFAULT_TIMEZONE,
   ROUTER_LLM_OVERRIDES,
   TASK_CREATE_LLM_OVERRIDES,
@@ -15,6 +16,7 @@ import type {
   ActionHandlerContext,
   CommandRunDeps,
   CommandRunInput,
+  CommandRunPrefetchedData,
   CommandRunResult,
 } from "./model/types";
 import { runRouter } from "./router";
@@ -37,14 +39,12 @@ export function defaultCommandRunDeps(): CommandRunDeps {
   };
 }
 
-export async function runCommandRun(
-  input: CommandRunInput,
+export async function prefetchCommandRunData(
+  input: { assistantId: string; contextTtlMinutes: number; now?: Date },
   deps: CommandRunDeps = defaultCommandRunDeps(),
-): Promise<CommandRunResult> {
+): Promise<CommandRunPrefetchedData> {
   const now = input.now ?? new Date();
-  const timezone = input.timezone ?? DEFAULT_TIMEZONE;
-
-  const [projects, recentContext] = await Promise.all([
+  const [projects, recentContext, routerPrompt, taskCreatePrompt] = await Promise.all([
     deps.projects.listActiveForRouting(),
     input.contextTtlMinutes > 0
       ? deps.context.listRecentInContext(input.assistantId, {
@@ -53,6 +53,34 @@ export async function runCommandRun(
           now,
         })
       : Promise.resolve([]),
+    deps.prompts.getByName(COMMAND_PROMPT_NAMES.router),
+    deps.prompts.getByName(COMMAND_PROMPT_NAMES.taskCreate),
+  ]);
+
+  return { projects, recentContext, routerPrompt, taskCreatePrompt };
+}
+
+export async function runCommandRun(
+  input: CommandRunInput,
+  deps: CommandRunDeps = defaultCommandRunDeps(),
+): Promise<CommandRunResult> {
+  const now = input.now ?? new Date();
+  const timezone = input.timezone ?? DEFAULT_TIMEZONE;
+  const prefetched = input.prefetched;
+
+  const [projects, recentContext] = await Promise.all([
+    prefetched?.projects !== undefined
+      ? Promise.resolve(prefetched.projects)
+      : deps.projects.listActiveForRouting(),
+    prefetched?.recentContext !== undefined
+      ? Promise.resolve(prefetched.recentContext)
+      : input.contextTtlMinutes > 0
+        ? deps.context.listRecentInContext(input.assistantId, {
+            ttlMinutes: input.contextTtlMinutes,
+            limit: CONTEXT_WINDOW_LIMIT,
+            now,
+          })
+        : Promise.resolve([]),
   ]);
 
   const routerStep = await runRouter({
@@ -61,6 +89,7 @@ export async function runCommandRun(
     recentContext,
     prompts: deps.prompts,
     callModel: deps.callRouterModel,
+    prefetchedPrompt: prefetched?.routerPrompt,
   });
 
   const costs: AssistantCostBreakdown = {
@@ -91,15 +120,24 @@ export async function runCommandRun(
     deps,
     costs,
     onStageChange: input.onStageChange,
+    prefetchedTaskCreatePrompt: prefetched?.taskCreatePrompt,
   };
 
-  const retrieved = await handler.retrieve(handlerContext);
+  // Run duplicate retrieval, task-create LLM, and non-blocking stage progress
+  // concurrently after routing so DB lookups never delay the second LLM call.
+  const [retrieved, proposed] = await Promise.all([
+    handler.retrieve(handlerContext),
+    handler.propose(handlerContext, []),
+    input.onStageChange
+      ? Promise.resolve(input.onStageChange("proposing", { ...costs })).catch((error) => {
+          console.warn(
+            "[command-run] failed to persist proposing stage:",
+            error instanceof Error ? error.message : error,
+          );
+        })
+      : Promise.resolve(),
+  ]);
 
-  if (input.onStageChange) {
-    await input.onStageChange("proposing", { ...costs });
-  }
-
-  const proposed = await handler.propose(handlerContext, retrieved);
   costs[handler.stageKey] = proposed.costUsd;
   if (proposed.errors.length > 0) {
     pipelineStats[handler.stageKey] = [...new Set(proposed.errors)];

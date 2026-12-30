@@ -275,6 +275,47 @@ describe("runCommandRun", () => {
     expect(result.proposal?.payload.warnings).toEqual([]);
   });
 
+  it("normalizes case-insensitive enums and accepts projectCandidates=null without schema retry", async () => {
+    const callRouterModel = vi.fn(async () => ({
+      rawContent: JSON.stringify({
+        intent: "TASK.CREATE",
+        projectId: "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
+        projectCandidates: null,
+        searchKeywords: "медиаплан ЭДАС",
+      }),
+      model: "deepseek/deepseek-v4.1-flash-1214",
+      usage: { costUsd: 0.0001, promptTokens: 150, completionTokens: 40, reasoningTokens: 0 },
+    }));
+    const callTaskCreateModel = vi.fn(async () => ({
+      rawContent: JSON.stringify({
+        title: "Согласовать медиаплан для ЭДАС",
+        description: null,
+        dueDate: "2026-12-31",
+        dueTime: null,
+        dateApproximate: false,
+        priority: "urgent",
+        clarificationQuestion: null,
+      }),
+      model: "deepseek/deepseek-v4.1-flash-1214",
+      usage: { costUsd: 0.0001, promptTokens: 180, completionTokens: 50, reasoningTokens: 0 },
+    }));
+
+    const result = await runCommandRun(
+      {
+        assistantId: "assistant-1",
+        contextTtlMinutes: 0,
+        textAfter: "Срочно завтра согласовать медиаплан для ЭДАС",
+        now,
+      },
+      makeDeps({ callRouterModel, callTaskCreateModel }),
+    );
+
+    expect(callRouterModel).toHaveBeenCalledTimes(1);
+    expect(callTaskCreateModel).toHaveBeenCalledTimes(1);
+    expect(result.pipelineStats).toEqual({});
+    expect(result.proposal?.payload.priority).toBe("URGENT");
+  });
+
   it("throws CommandPipelineError(command_failed) when router exhausts invalid JSON attempts", async () => {
     const deps = makeDeps({
       callRouterModel: vi.fn(async () => ({

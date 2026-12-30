@@ -69,7 +69,9 @@ function buildTaskCreateUserMessage(
   }
   sections.push(formatCalendarForPrompt(calendar, context.timezone));
   sections.push(formatProjectSection(context.router, context.projects));
-  sections.push(formatSimilarTasksSection(similarTasks));
+  if (similarTasks.length > 0) {
+    sections.push(formatSimilarTasksSection(similarTasks));
+  }
   sections.push(`Запрос пользователя:\n${context.textAfter}`);
 
   return sections.join("\n\n");
@@ -103,7 +105,10 @@ export const taskCreateHandler: ActionHandler<SimilarActiveTask[], TaskCreateLlm
   },
 
   async propose(context, similarTasks) {
-    const prompt = await context.deps.prompts.getByName(COMMAND_PROMPT_NAMES.taskCreate);
+    const prompt =
+      context.prefetchedTaskCreatePrompt !== undefined
+        ? context.prefetchedTaskCreatePrompt
+        : await context.deps.prompts.getByName(COMMAND_PROMPT_NAMES.taskCreate);
     if (!prompt) {
       throw new CommandPipelineError("prompt_not_configured");
     }
