@@ -6,14 +6,31 @@ import { CalendarDays, ChevronDown, Clock, Flag, Folder, Loader2 } from "lucide-
 import { useAuditStore } from "@/entities/audit/model/store";
 import { useProjectStore } from "@/entities/project/model/store";
 import { sortProjectsByPriority } from "@/entities/project/model/types";
+import {
+  cancelReminderApi,
+  createTaskReminderApi,
+  updateReminderApi,
+} from "@/entities/reminder/api/reminders-api";
+import {
+  buildAndValidateCustomRemindAt,
+  DEFAULT_REMINDER_TIME,
+  formatReminderShortDateTime,
+  REMINDER_KIND_LABELS,
+  resolvePendingReminderPreview,
+  TASK_REMINDER_LABELS,
+  toMskDateAndTimeInputs,
+} from "@/entities/reminder/model/config";
+import type {
+  Reminder,
+  ReminderDraft,
+  TaskReminderRuleInput,
+} from "@/entities/reminder/model/types";
 import { useTaskStore } from "@/entities/task/model/store";
 import {
   TASK_PRIORITY_LABELS,
-  TASK_REMINDER_LABELS,
   TASK_STATUS_LABELS,
   type TaskInput,
   type TaskPriority,
-  type TaskReminder,
   type TaskStatus,
 } from "@/entities/task/model/types";
 import { cn } from "@/shared/lib/cn";
@@ -27,8 +44,24 @@ import { StickyBar } from "@/shared/ui/sticky-bar";
 import { Switch } from "@/shared/ui/switch";
 
 type FieldErrors = Partial<
-  Record<"title" | "projectId" | "dueDate" | "reminderTime" | "submit", string>
+  Record<"title" | "projectId" | "dueDate" | "reminderDate" | "reminderTime" | "submit", string>
 >;
+
+function extractReminderState(reminder: Reminder | undefined, fallbackDate: string): {
+  kind: TaskReminderRuleInput;
+  date: string;
+  time: string;
+} {
+  if (!reminder || reminder.status !== "PENDING" || reminder.kind === "OVERDUE_3_DAYS") {
+    return { kind: "NONE", date: fallbackDate, time: DEFAULT_REMINDER_TIME };
+  }
+  const parts = toMskDateAndTimeInputs(reminder.remindAt);
+  return {
+    kind: reminder.kind,
+    date: parts.date || fallbackDate,
+    time: parts.time || DEFAULT_REMINDER_TIME,
+  };
+}
 
 export function TaskForm({
   mode,
@@ -42,16 +75,24 @@ export function TaskForm({
   const router = useRouter();
   const projects = useProjectStore((state) => state.projects);
   const projectsLoaded = useProjectStore((state) => state.loaded);
-  const fetchProjects = useProjectStore((state) => state.fetchProjects);
+  const syncProjects = useProjectStore((state) => state.syncProjects);
   const tasks = useTaskStore((state) => state.tasks);
   const fetchTaskById = useTaskStore((state) => state.fetchTaskById);
   const createTask = useTaskStore((state) => state.createTask);
   const updateTask = useTaskStore((state) => state.updateTask);
   const setTaskStatus = useTaskStore((state) => state.setTaskStatus);
+  const setTaskReminders = useTaskStore((state) => state.setTaskReminders);
   const logAudit = useAuditStore((state) => state.log);
 
   const existingTask =
     mode === "edit" && taskId ? tasks.find((task) => task.id === taskId) : undefined;
+  const existingReminder = existingTask?.reminders?.find(
+    (item) => item.status === "PENDING" && item.kind !== "OVERDUE_3_DAYS",
+  );
+  const initialReminderState = extractReminderState(
+    existingReminder,
+    existingTask?.dueDate ?? getTodayKey(),
+  );
 
   const [loadingTask, setLoadingTask] = useState(mode === "edit" && !existingTask);
   const [hydratedId, setHydratedId] = useState<string | null>(existingTask?.id ?? null);
@@ -66,22 +107,29 @@ export function TaskForm({
   const [assignee, setAssignee] = useState(existingTask?.assignee ?? "");
   const [nextStep, setNextStep] = useState(existingTask?.nextStep ?? "");
   const [description, setDescription] = useState(existingTask?.description ?? "");
-  const [reminder, setReminder] = useState<TaskReminder>(existingTask?.reminder ?? "DAY_BEFORE");
-  const [reminderTime, setReminderTime] = useState(existingTask?.reminderTime ?? "09:00");
+  const [reminder, setReminder] = useState<TaskReminderRuleInput>(
+    mode === "edit" ? initialReminderState.kind : "DAY_BEFORE",
+  );
+  const [reminderDate, setReminderDate] = useState(initialReminderState.date);
+  const [reminderTime, setReminderTime] = useState(initialReminderState.time);
   const [dateApproximate, setDateApproximate] = useState(Boolean(existingTask?.dateApproximate));
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(Boolean(existingReminder));
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
 
   useEffect(() => {
     if (!projectsLoaded) {
-      void fetchProjects();
+      void syncProjects();
     }
-  }, [projectsLoaded, fetchProjects]);
+  }, [projectsLoaded, syncProjects]);
 
   useEffect(() => {
     if (mode !== "edit" || !taskId) return;
     if (existingTask && hydratedId !== existingTask.id) {
+      const nextRem = existingTask.reminders?.find(
+        (item) => item.status === "PENDING" && item.kind !== "OVERDUE_3_DAYS",
+      );
+      const remState = extractReminderState(nextRem, existingTask.dueDate ?? getTodayKey());
       setTitle(existingTask.title);
       setProjectId(existingTask.projectId ?? "");
       setDueDate(existingTask.dueDate ?? "");
@@ -93,6 +141,10 @@ export function TaskForm({
       setNextStep(existingTask.nextStep ?? "");
       setDescription(existingTask.description ?? "");
       setDateApproximate(Boolean(existingTask.dateApproximate));
+      setReminder(remState.kind);
+      setReminderDate(remState.date);
+      setReminderTime(remState.time);
+      if (nextRem) setShowAdvanced(true);
       setHydratedId(existingTask.id);
       setLoadingTask(false);
       return;
@@ -102,6 +154,27 @@ export function TaskForm({
       void fetchTaskById(taskId).finally(() => setLoadingTask(false));
     }
   }, [mode, taskId, existingTask, hydratedId, fetchTaskById]);
+
+  const reminderPreview = useMemo(() => {
+    if (reminder === "NONE") return null;
+    const customIso =
+      reminder === "CUSTOM" ? buildAndValidateCustomRemindAt(reminderDate, reminderTime).iso : null;
+    return resolvePendingReminderPreview({
+      reminder: {
+        kind: reminder,
+        remindAt: customIso,
+        remindTime: reminder === "CUSTOM" ? reminderTime.trim() || null : null,
+      },
+      dueDate: dueDate || null,
+      dueTime: dueTime || null,
+    });
+  }, [reminder, reminderDate, reminderTime, dueDate, dueTime]);
+
+  const reminderSummaryText = !reminderPreview
+    ? "Без напоминания"
+    : reminderPreview.willCreate
+      ? `Напоминание: ${formatReminderShortDateTime(reminderPreview.remindAtIso)}${reminderPreview.isApproximate ? " (~)" : ""} · ${REMINDER_KIND_LABELS[reminderPreview.kind]}`
+      : reminderPreview.reason;
 
   const projectOptions = useMemo(() => {
     const visible = projects.filter((project) => !project.archived || project.id === projectId);
@@ -159,12 +232,36 @@ export function TaskForm({
     if (!title.trim()) nextErrors.title = "Укажите название задачи";
     if (!projectId) nextErrors.projectId = "Выберите проект";
     if (!dueDate) nextErrors.dueDate = "Укажите дату задачи";
-    if (reminder === "CUSTOM" && !reminderTime) {
-      nextErrors.reminderTime = "Укажите время напоминания";
+
+    let customRemindIso: string | null = null;
+    if (reminder === "CUSTOM") {
+      const validated = buildAndValidateCustomRemindAt(reminderDate, reminderTime);
+      if (validated.error) {
+        nextErrors.reminderTime = validated.error;
+      } else {
+        customRemindIso = validated.iso;
+      }
     }
 
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
+
+    const reminderDraft: ReminderDraft | null =
+      reminder === "NONE"
+        ? null
+        : reminder === "CUSTOM"
+          ? {
+              kind: "CUSTOM",
+              remindAt: customRemindIso,
+              remindTime: reminderTime.trim(),
+              isApproximate: false,
+            }
+          : {
+              kind: reminder,
+              remindAt: null,
+              remindTime: null,
+              isApproximate: false,
+            };
 
     const input: TaskInput = {
       title,
@@ -178,8 +275,7 @@ export function TaskForm({
       dateApproximate,
       priority,
       status,
-      reminder,
-      reminderTime: reminder === "CUSTOM" ? reminderTime : null,
+      ...(mode === "create" ? { reminder: reminderDraft } : {}),
     };
 
     const projectName = projects.find((project) => project.id === projectId)?.name ?? "Проект";
@@ -194,7 +290,44 @@ export function TaskForm({
           detail: `«${input.title.trim()}» · ${projectName}`,
         });
       } else if (taskId) {
-        await updateTask(taskId, input);
+        const updatedTask = await updateTask(taskId, input);
+        let nextReminders = updatedTask.reminders ?? [];
+
+        if (status === "IN_PROGRESS") {
+          const currentEditable = nextReminders.find(
+            (item) => item.status === "PENDING" && item.kind !== "OVERDUE_3_DAYS",
+          );
+          if (!reminderDraft && currentEditable) {
+            await cancelReminderApi(currentEditable.id);
+            nextReminders = nextReminders.filter((item) => item.id !== currentEditable.id);
+            setTaskReminders(taskId, nextReminders);
+          } else if (reminderDraft && currentEditable) {
+            const existingParts = toMskDateAndTimeInputs(currentEditable.remindAt);
+            const changed =
+              currentEditable.kind !== reminderDraft.kind ||
+              (reminderDraft.kind === "CUSTOM" &&
+                (existingParts.date !== reminderDate.trim() ||
+                  existingParts.time !== reminderTime.trim()));
+            if (changed) {
+              const savedReminder = await updateReminderApi(currentEditable.id, {
+                kind: reminderDraft.kind as Exclude<Reminder["kind"], "OVERDUE_3_DAYS">,
+                remindAt: reminderDraft.remindAt ?? undefined,
+                remindTime: reminderDraft.remindTime ?? undefined,
+              });
+              nextReminders = nextReminders
+                .map((item) => (item.id === savedReminder.id ? savedReminder : item))
+                .sort((a, b) => Date.parse(a.remindAt) - Date.parse(b.remindAt));
+              setTaskReminders(taskId, nextReminders);
+            }
+          } else if (reminderDraft && !currentEditable) {
+            const createdReminder = await createTaskReminderApi(taskId, reminderDraft);
+            nextReminders = [...nextReminders, createdReminder].sort(
+              (a, b) => Date.parse(a.remindAt) - Date.parse(b.remindAt),
+            );
+            setTaskReminders(taskId, nextReminders);
+          }
+        }
+
         logAudit({
           category: "TASK",
           title: "Изменена задача",
@@ -345,8 +478,20 @@ export function TaskForm({
               onClick={() => setShowAdvanced((value) => !value)}
               className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left outline-none transition-colors hover:bg-secondary/40 focus-visible:bg-secondary/40"
             >
-              <span className="text-[14px] font-semibold text-primary-soft-foreground">
-                Доп. настройки · напоминания
+              <span className="min-w-0">
+                <span className="block text-[14px] font-semibold text-primary-soft-foreground">
+                  Доп. настройки · напоминания
+                </span>
+                <span
+                  className={cn(
+                    "mt-0.5 block truncate text-[12px]",
+                    reminderPreview && !reminderPreview.willCreate
+                      ? "font-medium text-amber-700"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {reminderSummaryText}
+                </span>
               </span>
               <ChevronDown
                 aria-hidden="true"
@@ -365,7 +510,14 @@ export function TaskForm({
                   <Select
                     id="task-reminder"
                     value={reminder}
-                    onChange={(event) => setReminder(event.target.value as TaskReminder)}
+                    onChange={(event) => {
+                      const next = event.target.value as TaskReminderRuleInput;
+                      setReminder(next);
+                      if (next === "CUSTOM" && !reminderDate) {
+                        setReminderDate(dueDate || getTodayKey());
+                      }
+                      setErrors((prev) => ({ ...prev, reminderTime: undefined }));
+                    }}
                   >
                     {Object.entries(TASK_REMINDER_LABELS).map(([value, label]) => (
                       <option key={value} value={value}>
@@ -375,22 +527,57 @@ export function TaskForm({
                   </Select>
                 </Field>
 
+                {mode === "edit" && existingReminder ? (
+                  <p className="text-[12px] text-muted-foreground">
+                    Сейчас запланировано: {formatReminderShortDateTime(existingReminder.remindAt)}
+                    {existingReminder.isApproximate ? " · приблизительно" : ""}
+                  </p>
+                ) : null}
+
+                {dueDate === getTodayKey() && reminder === "DAY_BEFORE" ? (
+                  <p className="rounded-xl bg-secondary/70 px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
+                    {dueTime
+                      ? "Задача на сегодня — напоминание «За день» сработает за 2 часа до времени задачи (если это время ещё в будущем)."
+                      : "Задача на сегодня без указанного времени — напоминание «За день» не будет создано."}
+                  </p>
+                ) : null}
+
                 {reminder === "CUSTOM" ? (
-                  <Field
-                    label="Время напоминания"
-                    htmlFor="task-reminder-time"
-                    error={errors.reminderTime}
-                  >
-                    <Input
-                      id="task-reminder-time"
-                      type="time"
-                      value={reminderTime}
-                      onChange={(event) => setReminderTime(event.target.value)}
-                      leadingIcon={<Clock />}
-                      invalid={Boolean(errors.reminderTime)}
-                      className="pl-10 pr-2.5"
-                    />
-                  </Field>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label="Дата напоминания" htmlFor="task-reminder-date" className="min-w-0">
+                        <Input
+                          id="task-reminder-date"
+                          type="date"
+                          value={reminderDate}
+                          onChange={(event) => setReminderDate(event.target.value)}
+                          leadingIcon={<CalendarDays />}
+                          invalid={Boolean(errors.reminderTime)}
+                          className="pl-10 pr-2.5"
+                        />
+                      </Field>
+                      <Field
+                        label="Время напоминания"
+                        htmlFor="task-reminder-time"
+                        className="min-w-0"
+                      >
+                        <Input
+                          id="task-reminder-time"
+                          type="time"
+                          value={reminderTime}
+                          onChange={(event) => setReminderTime(event.target.value)}
+                          leadingIcon={<Clock />}
+                          invalid={Boolean(errors.reminderTime)}
+                          className="pl-10 pr-2.5"
+                        />
+                      </Field>
+                    </div>
+                    {errors.reminderTime ? (
+                      <p role="alert" className="text-[12px] font-medium text-destructive">
+                        {errors.reminderTime}
+                      </p>
+                    ) : null}
+                  </div>
                 ) : null}
 
                 <div className="flex items-center justify-between gap-3 rounded-xl bg-secondary/60 px-3.5 py-3">

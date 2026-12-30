@@ -1,5 +1,10 @@
 import { apiRequest } from "@/shared/api/http";
+import type { WorkspaceMeta } from "@/shared/api/workspace-meta";
 import type { Task, TaskInput, TaskStatus } from "../model/types";
+
+export async function fetchTasksMetaApi(): Promise<WorkspaceMeta> {
+  return apiRequest<WorkspaceMeta>("/api/tasks/meta");
+}
 
 export async function fetchTasksApi(params?: {
   projectId?: string;
@@ -23,6 +28,8 @@ export async function fetchTaskByIdApi(id: string): Promise<Task> {
 }
 
 export async function createTaskApi(input: TaskInput): Promise<Task> {
+  const reminder =
+    input.reminder && input.reminder.kind !== "NONE" ? input.reminder : undefined;
   const data = await apiRequest<{ task: Task }>("/api/tasks", {
     method: "POST",
     body: JSON.stringify({
@@ -37,6 +44,7 @@ export async function createTaskApi(input: TaskInput): Promise<Task> {
       dateApproximate: Boolean(input.dateApproximate),
       priority: input.priority,
       status: input.status,
+      ...(reminder ? { reminder } : {}),
     }),
   });
   return data.task;

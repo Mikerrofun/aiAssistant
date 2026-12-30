@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { createJSONStorage, persist } from "zustand/middleware";
+import type { SyncMeta } from "@/shared/api/workspace-meta";
 import {
   archiveProjectNoteApi,
   confirmAgreementApi,
@@ -6,10 +8,12 @@ import {
   createProjectNoteApi,
   fetchProjectDetailApi,
   fetchProjectsApi,
+  fetchProjectsMetaApi,
   setProjectArchivedApi,
   supersedeProjectNoteApi,
   updateProjectApi,
 } from "../api/projects-api";
+import { PROJECTS_STORAGE_KEY, PROJECTS_SYNC_TTL_MS } from "./config";
 import type { Project, ProjectEntry, ProjectEntryKind, ProjectInput } from "./types";
 
 function flattenProjectsTree(roots: Project[]): Project[] {
@@ -37,9 +41,12 @@ function upsertProjects(existing: Project[], incoming: Project[]): Project[] {
 interface ProjectState {
   projects: Project[];
   entries: ProjectEntry[];
+  syncMeta: SyncMeta;
   loading: boolean;
   loaded: boolean;
   error: string | null;
+  syncProjects: (options?: { force?: boolean }) => Promise<void>;
+  invalidateSyncMeta: () => void;
   fetchProjects: () => Promise<void>;
   fetchProjectDetail: (id: string, includeArchivedNotes?: boolean) => Promise<Project | null>;
   createProject: (input: ProjectInput) => Promise<Project>;
@@ -59,109 +66,172 @@ interface ProjectState {
   archiveEntry: (noteId: string) => Promise<ProjectEntry>;
 }
 
-export const useProjectStore = create<ProjectState>((set) => ({
-  projects: [],
-  entries: [],
-  loading: false,
-  loaded: false,
-  error: null,
+type PersistedProjectState = Pick<ProjectState, "projects" | "syncMeta">;
 
-  fetchProjects: async () => {
-    set({ loading: true, error: null });
-    try {
-      const tree = await fetchProjectsApi(true);
-      const flat = flattenProjectsTree(tree);
-      set({ projects: flat, loading: false, loaded: true, error: null });
-    } catch (caught) {
-      set({
-        loading: false,
-        error: caught instanceof Error ? caught.message : "Не удалось загрузить проекты",
-      });
-    }
-  },
+export const useProjectStore = create<ProjectState>()(
+  persist(
+    (set, get) => ({
+      projects: [],
+      entries: [],
+      syncMeta: { etag: null, checkedAt: 0 },
+      loading: false,
+      loaded: false,
+      error: null,
 
-  fetchProjectDetail: async (id, includeArchivedNotes = true) => {
-    try {
-      const detail = await fetchProjectDetailApi(id, { includeArchivedNotes });
-      const incomingProjects: Project[] = [detail.project, ...detail.subprojects];
-      if (detail.parent) incomingProjects.push(detail.parent);
+      syncProjects: async (options) => {
+        const state = get();
+        if (state.loading) return;
 
-      set((state) => ({
-        projects: upsertProjects(state.projects, incomingProjects),
-        entries: [
-          ...state.entries.filter((entry) => entry.projectId !== id),
-          ...detail.notes,
-        ],
-      }));
-      return detail.project;
-    } catch {
-      return null;
-    }
-  },
+        const force = options?.force === true;
+        const now = Date.now();
+        if (
+          !force &&
+          state.syncMeta.etag !== null &&
+          now - state.syncMeta.checkedAt < PROJECTS_SYNC_TTL_MS
+        ) {
+          return;
+        }
 
-  createProject: async (input) => {
-    const created = await createProjectApi(input);
-    set((state) => ({
-      projects: upsertProjects(state.projects, [created]),
-    }));
-    // Refresh full tree counts/subprojects in background.
-    void fetchProjectsApi(true)
-      .then((tree) => set({ projects: flattenProjectsTree(tree), loaded: true }))
-      .catch(() => {});
-    return created;
-  },
+        set({ loading: true, error: null });
+        try {
+          const meta = await fetchProjectsMetaApi();
+          const current = get();
+          if (current.syncMeta.etag === meta.etag) {
+            set({
+              syncMeta: { etag: meta.etag, checkedAt: Date.now() },
+              loading: false,
+              loaded: true,
+              error: null,
+            });
+            return;
+          }
 
-  updateProject: async (id, input) => {
-    const updated = await updateProjectApi(id, input);
-    set((state) => ({
-      projects: upsertProjects(state.projects, [updated]),
-    }));
-    return updated;
-  },
+          const tree = await fetchProjectsApi(true);
+          const flat = flattenProjectsTree(tree);
+          set({
+            projects: flat,
+            syncMeta: { etag: meta.etag, checkedAt: Date.now() },
+            loading: false,
+            loaded: true,
+            error: null,
+          });
+        } catch (caught) {
+          set({
+            loading: false,
+            error: caught instanceof Error ? caught.message : "Не удалось загрузить проекты",
+          });
+        }
+      },
 
-  setArchived: async (id, archived) => {
-    const updated = await setProjectArchivedApi(id, archived);
-    set((state) => ({
-      projects: upsertProjects(state.projects, [updated]),
-    }));
-    void fetchProjectsApi(true)
-      .then((tree) => set({ projects: flattenProjectsTree(tree), loaded: true }))
-      .catch(() => {});
-    return updated;
-  },
+      invalidateSyncMeta: () => {
+        set((state) => ({
+          syncMeta: { ...state.syncMeta, checkedAt: 0 },
+        }));
+      },
 
-  addEntry: async (input) => {
-    const created = await createProjectNoteApi(input);
-    set((state) => ({
-      entries: [created, ...state.entries],
-    }));
-    return created;
-  },
+      fetchProjects: async () => {
+        set({ loading: true, error: null });
+        try {
+          const tree = await fetchProjectsApi(true);
+          const flat = flattenProjectsTree(tree);
+          set({ projects: flat, loading: false, loaded: true, error: null });
+        } catch (caught) {
+          set({
+            loading: false,
+            error: caught instanceof Error ? caught.message : "Не удалось загрузить проекты",
+          });
+        }
+      },
 
-  confirmAgreement: async (noteId) => {
-    const updated = await confirmAgreementApi(noteId);
-    set((state) => ({
-      entries: state.entries.map((entry) => (entry.id === noteId ? updated : entry)),
-    }));
-    return updated;
-  },
+      fetchProjectDetail: async (id, includeArchivedNotes = true) => {
+        try {
+          const detail = await fetchProjectDetailApi(id, { includeArchivedNotes });
+          const incomingProjects: Project[] = [detail.project, ...detail.subprojects];
+          if (detail.parent) incomingProjects.push(detail.parent);
 
-  supersedeEntry: async (noteId, input) => {
-    const result = await supersedeProjectNoteApi(noteId, input);
-    set((state) => ({
-      entries: [
-        result.newNote,
-        ...state.entries.map((entry) => (entry.id === noteId ? result.previousNote : entry)),
-      ],
-    }));
-    return result;
-  },
+          set((state) => ({
+            projects: upsertProjects(state.projects, incomingProjects),
+            entries: [
+              ...state.entries.filter((entry) => entry.projectId !== id),
+              ...detail.notes,
+            ],
+          }));
+          return detail.project;
+        } catch {
+          return null;
+        }
+      },
 
-  archiveEntry: async (noteId) => {
-    const updated = await archiveProjectNoteApi(noteId);
-    set((state) => ({
-      entries: state.entries.map((entry) => (entry.id === noteId ? updated : entry)),
-    }));
-    return updated;
-  },
-}));
+      createProject: async (input) => {
+        const created = await createProjectApi(input);
+        set((state) => ({
+          projects: upsertProjects(state.projects, [created]),
+          syncMeta: { ...state.syncMeta, checkedAt: 0 },
+        }));
+        return created;
+      },
+
+      updateProject: async (id, input) => {
+        const updated = await updateProjectApi(id, input);
+        set((state) => ({
+          projects: upsertProjects(state.projects, [updated]),
+          syncMeta: { ...state.syncMeta, checkedAt: 0 },
+        }));
+        return updated;
+      },
+
+      setArchived: async (id, archived) => {
+        const updated = await setProjectArchivedApi(id, archived);
+        set((state) => ({
+          projects: upsertProjects(state.projects, [updated]),
+          syncMeta: { ...state.syncMeta, checkedAt: 0 },
+        }));
+        return updated;
+      },
+
+      addEntry: async (input) => {
+        const created = await createProjectNoteApi(input);
+        set((state) => ({
+          entries: [created, ...state.entries],
+        }));
+        return created;
+      },
+
+      confirmAgreement: async (noteId) => {
+        const updated = await confirmAgreementApi(noteId);
+        set((state) => ({
+          entries: state.entries.map((entry) => (entry.id === noteId ? updated : entry)),
+        }));
+        return updated;
+      },
+
+      supersedeEntry: async (noteId, input) => {
+        const result = await supersedeProjectNoteApi(noteId, input);
+        set((state) => ({
+          entries: [
+            result.newNote,
+            ...state.entries.map((entry) => (entry.id === noteId ? result.previousNote : entry)),
+          ],
+        }));
+        return result;
+      },
+
+      archiveEntry: async (noteId) => {
+        const updated = await archiveProjectNoteApi(noteId);
+        set((state) => ({
+          entries: state.entries.map((entry) => (entry.id === noteId ? updated : entry)),
+        }));
+        return updated;
+      },
+    }),
+    {
+      name: PROJECTS_STORAGE_KEY,
+      version: 1,
+      storage: createJSONStorage(() => localStorage),
+      partialize: (state): PersistedProjectState => ({
+        projects: state.projects,
+        syncMeta: state.syncMeta,
+      }),
+    },
+  ),
+);

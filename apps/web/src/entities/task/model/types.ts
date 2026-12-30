@@ -1,8 +1,8 @@
 import type { ProjectPriority } from "@/entities/project/model/types";
+import type { Reminder, ReminderDraft } from "@/entities/reminder/model/types";
 
 export type TaskPriority = "NORMAL" | "URGENT";
 export type TaskStatus = "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
-export type TaskReminder = "NONE" | "DAY_BEFORE" | "ON_DUE_DATE" | "CUSTOM";
 
 export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
   NORMAL: "Обычный",
@@ -13,13 +13,6 @@ export const TASK_STATUS_LABELS: Record<TaskStatus, string> = {
   IN_PROGRESS: "В работе",
   COMPLETED: "Выполнена",
   CANCELLED: "Отменена",
-};
-
-export const TASK_REMINDER_LABELS: Record<TaskReminder, string> = {
-  NONE: "Без напоминания",
-  DAY_BEFORE: "За день до срока",
-  ON_DUE_DATE: "В день задачи",
-  CUSTOM: "В указанное время",
 };
 
 export interface Task {
@@ -40,8 +33,7 @@ export interface Task {
   dateApproximate?: boolean;
   priority: TaskPriority;
   status: TaskStatus;
-  reminder?: TaskReminder;
-  reminderTime?: string | null;
+  reminders?: Reminder[];
   completedAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -59,6 +51,5 @@ export interface TaskInput {
   dateApproximate?: boolean;
   priority: TaskPriority;
   status: TaskStatus;
-  reminder?: TaskReminder;
-  reminderTime?: string | null;
+  reminder?: ReminderDraft | null;
 }

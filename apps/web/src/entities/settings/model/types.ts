@@ -1,4 +1,3 @@
-export type ReminderRule = "DAY_BEFORE" | "ON_DUE_DATE";
 export type ContextTtlPreset = 60 | 180 | 300 | 480;
 export type ContextTtlMinutes = 0 | ContextTtlPreset;
 export type ArchiveRetention = "SIX_MONTHS" | "ONE_YEAR" | "FOREVER";
@@ -22,11 +21,6 @@ export const CONTEXT_TTL_LABELS: Record<ContextTtlMinutes, string> = {
   480: "8 часов",
 };
 
-export const REMINDER_RULE_LABELS: Record<ReminderRule, string> = {
-  DAY_BEFORE: "За день до даты",
-  ON_DUE_DATE: "В день задачи",
-};
-
 export const ARCHIVE_RETENTION_LABELS: Record<ArchiveRetention, string> = {
   SIX_MONTHS: "6 месяцев",
   ONE_YEAR: "1 год",
@@ -44,7 +38,6 @@ export interface UserSettings {
   telegramUsername: string;
   morningSummaryEnabled: boolean;
   morningSummaryTime: string;
-  reminderRule: ReminderRule;
   overdueControlEnabled: boolean;
   historyEnabled: boolean;
   archiveRetention: ArchiveRetention;

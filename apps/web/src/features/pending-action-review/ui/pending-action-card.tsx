@@ -3,6 +3,7 @@
 import {
   AlertTriangle,
   ArrowRight,
+  Bell,
   CalendarDays,
   Check,
   Clock,
@@ -18,6 +19,11 @@ import {
   type PendingAction,
   type TaskMissingField,
 } from "@/entities/pending-action/model/types";
+import {
+  formatReminderShortDateTime,
+  REMINDER_KIND_LABELS,
+  resolvePendingReminderPreview,
+} from "@/entities/reminder/model/config";
 import { formatLongDate } from "@/shared/lib/date";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
@@ -64,6 +70,11 @@ export function PendingActionCard({
 
   const ownerDisplay = payload.owner?.trim() || "Ольга";
   const assigneeDisplay = payload.assignee?.trim() || "Ольга";
+  const reminderPreview = resolvePendingReminderPreview({
+    reminder: payload.reminder,
+    dueDate: payload.dueDate,
+    dueTime: payload.dueTime,
+  });
 
   const handleEditClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     const cardEl = event.currentTarget.closest("[data-pending-action-card]") as HTMLElement | null;
@@ -191,6 +202,39 @@ export function PendingActionCard({
             <span className="text-muted-foreground">Исполнитель:</span>
             <span className="truncate font-semibold text-foreground">{assigneeDisplay}</span>
           </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {reminderPreview ? (
+            reminderPreview.willCreate ? (
+              <Chip
+                tone="outline"
+                className="border-primary/25 bg-primary-soft/40 text-primary-soft-foreground"
+              >
+                <Bell className="size-3" aria-hidden="true" />
+                {[
+                  `Напоминание: ${formatReminderShortDateTime(reminderPreview.remindAtIso)}`,
+                  REMINDER_KIND_LABELS[reminderPreview.kind],
+                  reminderPreview.isApproximate ? "приблизительно" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Chip>
+            ) : (
+              <Chip
+                tone="outline"
+                className="border-amber-300 bg-amber-50 text-amber-900"
+              >
+                <AlertTriangle className="size-3 text-amber-600" aria-hidden="true" />
+                {REMINDER_KIND_LABELS[reminderPreview.kind]} · {reminderPreview.reason}
+              </Chip>
+            )
+          ) : (
+            <Chip tone="neutral">
+              <Bell className="size-3 opacity-60" aria-hidden="true" />
+              Без напоминания
+            </Chip>
+          )}
         </div>
 
         {payload.nextStep ? (

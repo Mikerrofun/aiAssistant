@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { Clock, FolderTree, UserCheck } from "lucide-react";
+import { formatReminderShortDateTime } from "@/entities/reminder/model/config";
 import { Checkbox } from "@/shared/ui/checkbox";
 import { Chip } from "@/shared/ui/chip";
 import { cn } from "@/shared/lib/cn";
@@ -60,10 +61,12 @@ export function TaskItem({
     metaText = parts.join(" · ");
   }
 
-  const reminderText =
-    context === "summary" && task.reminder === "CUSTOM" && task.reminderTime
-      ? `Напоминание в ${task.reminderTime}`
-      : null;
+  const nextReminder = !inactive
+    ? (task.reminders ?? []).find((item) => item.status === "PENDING") ?? null
+    : null;
+  const reminderText = nextReminder
+    ? `Напоминание: ${formatReminderShortDateTime(nextReminder.remindAt)}${nextReminder.isApproximate ? " (~)" : ""}`
+    : null;
 
   const assigneeLabel =
     task.assignee && task.assignee.trim().toLowerCase() !== "ольга" ? task.assignee.trim() : null;

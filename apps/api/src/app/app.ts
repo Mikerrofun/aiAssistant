@@ -9,10 +9,12 @@ import { registerModelsRoutes } from "./routes/models.routes";
 import { registerPendingActionsRoutes } from "./routes/pending-actions.routes";
 import { registerProjectNotesRoutes } from "./routes/project-notes.routes";
 import { registerProjectsRoutes } from "./routes/projects.routes";
+import { registerRemindersRoutes } from "./routes/reminders.routes";
 import { registerRunsRoutes } from "./routes/runs.routes";
 import { registerSettingsRoutes } from "./routes/settings.routes";
 import { registerTasksRoutes } from "./routes/tasks.routes";
 import { registerTextRoutes } from "./routes/text.routes";
+import { registerUserSettingsRoutes } from "./routes/user-settings.routes";
 import { registerVoiceRoutes } from "./routes/voice.routes";
 
 export async function createApp(): Promise<FastifyInstance> {
@@ -82,9 +84,11 @@ export async function createApp(): Promise<FastifyInstance> {
   registerBillingRoutes(app);
   registerModelsRoutes(app);
   registerSettingsRoutes(app);
+  registerUserSettingsRoutes(app);
   registerProjectsRoutes(app);
   registerProjectNotesRoutes(app);
   registerTasksRoutes(app);
+  registerRemindersRoutes(app);
   registerPendingActionsRoutes(app);
 
   return app;

@@ -1,0 +1,134 @@
+{
+  "nowIso": "2026-12-30T09:00:00.000Z",
+  "timezone": "Europe/Moscow",
+  "note": "Фиксированное время прогона: 2026-12-30 12:00 Europe/Moscow (среда). Прогон использует реальные LLM-вызовы и промпты из docs/Prompt/, но не пишет в БД.",
+  "cases": [
+    {
+      "id": "R01",
+      "title": "Точное время напоминания в день задачи (CUSTOM)",
+      "rawInput": "Завтра в 15:00 созвон с клиентом ЭДАС, напомни мне в 13:00",
+      "expect": {
+        "intent": "task.create",
+        "dueDate": "2026-12-31",
+        "dueTime": "15:00",
+        "shouldCreateReminder": true,
+        "reminderKinds": ["CUSTOM", "ON_DUE_DATE"],
+        "remindAtMsk": "2026-12-31 13:00",
+        "isApproximate": false
+      }
+    },
+    {
+      "id": "R02",
+      "title": "Относительный сдвиг от текущего момента (CUSTOM: через 2 часа)",
+      "rawInput": "Напомни через 2 часа оплатить счёт подрядчику по ремонту",
+      "expect": {
+        "intent": "task.create",
+        "status": "PENDING",
+        "dueDate": "2026-12-30",
+        "shouldCreateReminder": true,
+        "reminderKinds": ["CUSTOM"],
+        "remindAtMsk": "2026-12-30 14:00",
+        "isApproximate": false
+      }
+    },
+    {
+      "id": "R03",
+      "title": "Сегодня + DAY_BEFORE (fallback за 2 часа, время в будущем)",
+      "rawInput": "Сегодня в 18:00 встреча по ДвиЗЗ, напомни за день до срока",
+      "expect": {
+        "intent": "task.create",
+        "dueDate": "2026-12-30",
+        "dueTime": "18:00",
+        "shouldCreateReminder": true,
+        "reminderKinds": ["DAY_BEFORE"],
+        "remindAtMsk": "2026-12-30 16:00"
+      }
+    },
+    {
+      "id": "R04",
+      "title": "Сегодня + DAY_BEFORE (fallback -2 ч уже в прошлом -> пропуск)",
+      "rawInput": "Сегодня в 13:00 отправить правки юристу по ДвиЗЗ, напомни за день до срока",
+      "expect": {
+        "intent": "task.create",
+        "dueDate": "2026-12-30",
+        "dueTime": "13:00",
+        "shouldCreateReminder": false,
+        "reminderKinds": ["DAY_BEFORE"]
+      }
+    },
+    {
+      "id": "R05",
+      "title": "Сегодня + DAY_BEFORE без dueTime (fallback невозможен -> пропуск)",
+      "rawInput": "Сегодня купить плитку для ремонта, напомни за день",
+      "expect": {
+        "intent": "task.create",
+        "dueDate": "2026-12-30",
+        "dueTime": null,
+        "shouldCreateReminder": false,
+        "reminderKinds": ["DAY_BEFORE"]
+      }
+    },
+    {
+      "id": "R06",
+      "title": "Будущая дата + DAY_BEFORE без точного времени (дефолт 09:00 + approx)",
+      "rawInput": "3 января оплатить налоги по Extract, напомни за день до срока",
+      "expect": {
+        "intent": "task.create",
+        "dueDate": "2027-01-03",
+        "shouldCreateReminder": true,
+        "reminderKinds": ["DAY_BEFORE"],
+        "remindAtMsk": "2027-01-02 09:00",
+        "isApproximate": true
+      }
+    },
+    {
+      "id": "R07",
+      "title": "В день задачи с приблизительным временем (ON_DUE_DATE + approx)",
+      "rawInput": "В пятницу созвониться с дизайнером по Extract, напомни ближе к утру в этот день",
+      "expect": {
+        "intent": "task.create",
+        "dueDate": "2027-01-01",
+        "shouldCreateReminder": true,
+        "reminderKinds": ["ON_DUE_DATE", "CUSTOM"],
+        "isApproximate": true
+      }
+    },
+    {
+      "id": "R08",
+      "title": "Другая дата напоминания, отличная от dueDate (CUSTOM)",
+      "rawInput": "Сдать отчёт по STRATECO 10 января, но напомни мне 7 января в 10:30",
+      "expect": {
+        "intent": "task.create",
+        "dueDate": "2027-01-10",
+        "shouldCreateReminder": true,
+        "reminderKinds": ["CUSTOM"],
+        "remindAtMsk": "2027-01-07 10:30",
+        "isApproximate": false
+      }
+    },
+    {
+      "id": "R09",
+      "title": "Контрольный кейс: напоминание не упомянуто (с временем задачи)",
+      "rawInput": "Завтра в 16:00 проверить медиаплан ЭДАС",
+      "expect": {
+        "intent": "task.create",
+        "dueDate": "2026-12-31",
+        "dueTime": "16:00",
+        "expectDraftReminderNull": true,
+        "shouldCreateReminder": false
+      }
+    },
+    {
+      "id": "R10",
+      "title": "Контрольный кейс: напоминание не упомянуто (без времени задачи)",
+      "rawInput": "В понедельник отправить договор в АНО",
+      "expect": {
+        "intent": "task.create",
+        "dueDate": "2027-01-04",
+        "dueTime": null,
+        "expectDraftReminderNull": true,
+        "shouldCreateReminder": false
+      }
+    }
+  ]
+}

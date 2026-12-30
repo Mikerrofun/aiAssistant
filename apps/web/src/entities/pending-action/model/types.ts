@@ -1,3 +1,4 @@
+import type { ReminderDraft } from "@/entities/reminder/model/types";
 import type { Task, TaskPriority } from "@/entities/task/model/types";
 
 export type PendingActionStatus =
@@ -32,6 +33,7 @@ export type TaskCreatePayload = {
   dueTime: string | null;
   dateApproximate: boolean;
   priority: TaskPriority;
+  reminder?: ReminderDraft | null;
   missingFields: TaskMissingField[];
   warnings: TaskDuplicateWarning[];
 };
@@ -81,6 +83,7 @@ export type PatchPendingActionInput = Partial<{
   dueTime: string | null;
   dateApproximate: boolean;
   priority: TaskPriority;
+  reminder: ReminderDraft | null;
 }>;
 
 export type ConfirmPendingActionResponse = {

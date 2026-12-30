@@ -94,7 +94,7 @@ export function SettingsPage() {
           <ListRow
             href="/settings/notifications"
             icon={<Bell />}
-            title="Уведомления и расписания"
+            title="Напоминания и уведомления"
             subtitle={
               morningSummaryEnabled
                 ? `Утренняя сводка в ${morningSummaryTime}`

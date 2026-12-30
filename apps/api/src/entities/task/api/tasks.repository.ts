@@ -99,8 +99,8 @@ export const tasksRepository = {
     }));
   },
 
-  async findById(id: string): Promise<TaskRecord | null> {
-    const [row] = await getDb()
+  async findById(id: string, executor: DbExecutor = getDb()): Promise<TaskRecord | null> {
+    const [row] = await executor
       .select()
       .from(tasks)
       .where(eq(tasks.id, id))
@@ -236,7 +236,7 @@ export const tasksRepository = {
   },
 
   async update(executor: DbExecutor, id: string, patch: UpdateTaskInput): Promise<TaskRecord | null> {
-    const existing = await this.findById(id);
+    const existing = await this.findById(id, executor);
     if (!existing) return null;
 
     const now = new Date();
@@ -300,7 +300,7 @@ export const tasksRepository = {
   },
 
   async setStatus(executor: DbExecutor, id: string, status: TaskStatus): Promise<TaskRecord | null> {
-    const existing = await this.findById(id);
+    const existing = await this.findById(id, executor);
     if (!existing) return null;
 
     const now = new Date();

@@ -8,6 +8,7 @@ import type {
   TaskCreatePayload,
 } from "@/entities/pending-action/model/types";
 import type { ActiveProjectForRouting } from "@/entities/project/model/types";
+import type { ReminderDraft } from "@/entities/reminder/model/types";
 import type {
   FindSimilarTasksInput,
   SimilarActiveTask,
@@ -49,6 +50,7 @@ export type TaskCreateLlmOutput = {
   dueTime: string | null;
   dateApproximate: boolean;
   priority: TaskPriority;
+  reminder?: ReminderDraft | null;
   clarificationQuestion: string | null;
 };
 

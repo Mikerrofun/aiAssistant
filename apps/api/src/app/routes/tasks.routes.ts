@@ -1,16 +1,34 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { projectsRepository } from "@/entities/project/api/projects.repository";
+import { remindersRepository } from "@/entities/reminder/api/reminders.repository";
+import { normalizeReminderDraft } from "@/entities/reminder/lib/compute-remind-at";
 import { tasksRepository } from "@/entities/task/api/tasks.repository";
 import type { TaskStatus } from "@/entities/task/model/types";
+import { userSettingsRepository } from "@/entities/user-settings/api/user-settings.repository";
 import { parseValidIsoDate, parseValidTime } from "@/features/assistant/command-run";
 import { getDb } from "@/shared/db/client";
+import { getWorkspaceMeta } from "@/shared/db/workspace-meta";
 import { AppError } from "@/shared/lib/errors";
+import { serializeReminder } from "./reminders.routes";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const taskPrioritySchema = z.enum(["NORMAL", "URGENT"]);
 const taskStatusSchema = z.enum(["IN_PROGRESS", "COMPLETED", "CANCELLED"]);
+
+const reminderDraftSchema = z
+  .object({
+    kind: z.preprocess(
+      (v) => (typeof v === "string" ? v.trim().toUpperCase() : v),
+      z.enum(["NONE", "DAY_BEFORE", "ON_DUE_DATE", "CUSTOM"]),
+    ),
+    remindAt: z.string().nullable().optional(),
+    remindTime: z.string().nullable().optional(),
+    isApproximate: z.boolean().optional(),
+  })
+  .nullable()
+  .optional();
 
 const createTaskSchema = z.object({
   projectId: z.string().uuid("Выберите проект"),
@@ -24,6 +42,7 @@ const createTaskSchema = z.object({
   dateApproximate: z.boolean().optional(),
   priority: taskPrioritySchema.optional(),
   status: taskStatusSchema.optional(),
+  reminder: reminderDraftSchema,
 });
 
 const updateTaskSchema = z.object({
@@ -128,7 +147,21 @@ export function registerTasksRoutes(app: FastifyInstance): void {
       includeArchivedProjects: query.includeArchivedProjects === "true",
     });
 
-    return reply.send({ tasks: taskList });
+    const remindersByTask = await remindersRepository.listPendingByTaskIds(
+      taskList.map((task) => task.id),
+    );
+
+    return reply.send({
+      tasks: taskList.map((task) => ({
+        ...task,
+        reminders: (remindersByTask.get(task.id) ?? []).map(serializeReminder),
+      })),
+    });
+  });
+
+  app.get("/api/tasks/meta", async (_request, reply) => {
+    const meta = await getWorkspaceMeta();
+    return reply.send(meta);
   });
 
   app.get("/api/tasks/:id", async (request, reply) => {
@@ -140,7 +173,14 @@ export function registerTasksRoutes(app: FastifyInstance): void {
       throw new AppError("task_not_found", 404, "Задача не найдена");
     }
 
-    return reply.send({ task });
+    const remindersByTask = await remindersRepository.listPendingByTaskIds([task.id]);
+
+    return reply.send({
+      task: {
+        ...task,
+        reminders: (remindersByTask.get(task.id) ?? []).map(serializeReminder),
+      },
+    });
   });
 
   app.post("/api/tasks", async (request, reply) => {
@@ -156,22 +196,44 @@ export function registerTasksRoutes(app: FastifyInstance): void {
     await assertProjectAvailable(parsed.data.projectId);
     const dueDate = validateOptionalDate(parsed.data.dueDate) ?? null;
     const dueTime = validateOptionalTime(parsed.data.dueTime) ?? null;
+    const reminderDraft = normalizeReminderDraft(parsed.data.reminder);
+    const timezone = reminderDraft ? await userSettingsRepository.getTimezone() : undefined;
 
-    const task = await tasksRepository.create(getDb(), {
-      projectId: parsed.data.projectId,
-      title: parsed.data.title,
-      description: parsed.data.description ?? null,
-      owner: parsed.data.owner ?? null,
-      assignee: parsed.data.assignee ?? null,
-      nextStep: parsed.data.nextStep ?? null,
-      dueDate,
-      dueTime,
-      dateApproximate: parsed.data.dateApproximate ?? false,
-      priority: parsed.data.priority ?? "NORMAL",
-      status: parsed.data.status ?? "IN_PROGRESS",
+    const { task, createdReminder } = await getDb().transaction(async (tx) => {
+      const createdTask = await tasksRepository.create(tx, {
+        projectId: parsed.data.projectId,
+        title: parsed.data.title,
+        description: parsed.data.description ?? null,
+        owner: parsed.data.owner ?? null,
+        assignee: parsed.data.assignee ?? null,
+        nextStep: parsed.data.nextStep ?? null,
+        dueDate,
+        dueTime,
+        dateApproximate: parsed.data.dateApproximate ?? false,
+        priority: parsed.data.priority ?? "NORMAL",
+        status: parsed.data.status ?? "IN_PROGRESS",
+      });
+
+      const appliedReminder =
+        reminderDraft && createdTask.status === "IN_PROGRESS"
+          ? await remindersRepository.applyDraftForNewTask(tx, {
+              taskId: createdTask.id,
+              draft: reminderDraft,
+              dueDate: createdTask.dueDate,
+              dueTime: createdTask.dueTime,
+              timezone,
+            })
+          : null;
+
+      return { task: createdTask, createdReminder: appliedReminder };
     });
 
-    return reply.status(201).send({ task });
+    return reply.status(201).send({
+      task: {
+        ...task,
+        reminders: createdReminder ? [serializeReminder(createdReminder)] : [],
+      },
+    });
   });
 
   app.patch("/api/tasks/:id", async (request, reply) => {
@@ -193,17 +255,48 @@ export function registerTasksRoutes(app: FastifyInstance): void {
 
     const dueDate = validateOptionalDate(parsed.data.dueDate);
     const dueTime = validateOptionalTime(parsed.data.dueTime);
+    const timezone =
+      dueDate !== undefined || dueTime !== undefined
+        ? await userSettingsRepository.getTimezone()
+        : undefined;
 
-    const updated = await tasksRepository.update(getDb(), params.id, {
-      ...parsed.data,
-      dueDate,
-      dueTime,
+    const result = await getDb().transaction(async (tx) => {
+      const existing = await tasksRepository.findById(params.id, tx);
+      if (!existing) return null;
+
+      const updated = await tasksRepository.update(tx, params.id, {
+        ...parsed.data,
+        dueDate,
+        dueTime,
+      });
+      if (!updated) return null;
+
+      const scheduleChanged =
+        existing.dueDate !== updated.dueDate || existing.dueTime !== updated.dueTime;
+
+      if (updated.status === "COMPLETED" || updated.status === "CANCELLED") {
+        await remindersRepository.cancelPendingByTaskId(tx, updated.id);
+      } else if (scheduleChanged) {
+        await remindersRepository.syncAutoRemindersForTask(tx, {
+          taskId: updated.id,
+          dueDate: updated.dueDate,
+          dueTime: updated.dueTime,
+          timezone,
+        });
+      }
+
+      const remindersByTask = await remindersRepository.listPendingByTaskIds([updated.id], tx);
+      return {
+        ...updated,
+        reminders: (remindersByTask.get(updated.id) ?? []).map(serializeReminder),
+      };
     });
-    if (!updated) {
+
+    if (!result) {
       throw new AppError("task_not_found", 404, "Задача не найдена");
     }
 
-    return reply.send({ task: updated });
+    return reply.send({ task: result });
   });
 
   app.post("/api/tasks/:id/status", async (request, reply) => {
@@ -215,11 +308,25 @@ export function registerTasksRoutes(app: FastifyInstance): void {
       throw new AppError("invalid_status", 400, "Некорректный статус задачи");
     }
 
-    const updated = await tasksRepository.setStatus(getDb(), params.id, parsed.data.status);
-    if (!updated) {
+    const result = await getDb().transaction(async (tx) => {
+      const updated = await tasksRepository.setStatus(tx, params.id, parsed.data.status);
+      if (!updated) return null;
+
+      if (parsed.data.status === "COMPLETED" || parsed.data.status === "CANCELLED") {
+        await remindersRepository.cancelPendingByTaskId(tx, updated.id);
+      }
+
+      const remindersByTask = await remindersRepository.listPendingByTaskIds([updated.id], tx);
+      return {
+        ...updated,
+        reminders: (remindersByTask.get(updated.id) ?? []).map(serializeReminder),
+      };
+    });
+
+    if (!result) {
       throw new AppError("task_not_found", 404, "Задача не найдена");
     }
 
-    return reply.send({ task: updated });
+    return reply.send({ task: result });
   });
 }

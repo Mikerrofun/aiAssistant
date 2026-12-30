@@ -42,19 +42,19 @@ function sortByPriorityAndTime(tasks: Task[]) {
 
 export function TasksPage() {
   const projects = useProjectStore((state) => state.projects);
-  const fetchProjects = useProjectStore((state) => state.fetchProjects);
+  const syncProjects = useProjectStore((state) => state.syncProjects);
   const tasks = useTaskStore((state) => state.tasks);
   const loading = useTaskStore((state) => state.loading);
   const loaded = useTaskStore((state) => state.loaded);
   const error = useTaskStore((state) => state.error);
-  const fetchTasks = useTaskStore((state) => state.fetchTasks);
+  const syncTasks = useTaskStore((state) => state.syncTasks);
   const toggleTask = useTaskStore((state) => state.toggleTask);
   const logAudit = useAuditStore((state) => state.log);
   const [tab, setTab] = useState<TasksTab>("today");
 
   useEffect(() => {
-    void Promise.all([fetchProjects(), fetchTasks()]);
-  }, [fetchProjects, fetchTasks]);
+    void Promise.all([syncProjects(), syncTasks()]);
+  }, [syncProjects, syncTasks]);
 
   const todayKey = getTodayKey();
   const tomorrowKey = shiftDateKey(todayKey, 1);
@@ -168,7 +168,7 @@ export function TasksPage() {
         {TAB_TITLES[tab]} · {tasksCountLabel(currentTasks.length)}
       </h2>
 
-      {loading && !loaded ? (
+      {loading && !loaded && tasks.length === 0 ? (
         <div className="flex items-center justify-center gap-2 py-10 text-[14px] text-muted-foreground">
           <Loader2 className="size-4 animate-spin" aria-hidden="true" />
           Загружаем задачи…

@@ -7,11 +7,13 @@ import type {
   TaskCreatePayload,
 } from "@/entities/pending-action/model/types";
 import { projectsRepository } from "@/entities/project/api/projects.repository";
+import { userSettingsRepository } from "@/entities/user-settings/api/user-settings.repository";
 import { getMainAssistantOrThrow } from "@/features/assistant/assistant-run/model/process-run";
 import { revalidateManualTaskDraft } from "@/features/assistant/command-run";
 import { getDb } from "@/shared/db/client";
 import { pendingActions } from "@/shared/db/schema";
 import { AppError } from "@/shared/lib/errors";
+import { serializeReminder } from "./reminders.routes";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -22,6 +24,19 @@ const statusQuerySchema = z.enum([
   "CANCELLED",
   "EXPIRED",
 ]);
+
+const reminderDraftSchema = z
+  .object({
+    kind: z.preprocess(
+      (v) => (typeof v === "string" ? v.trim().toUpperCase() : v),
+      z.enum(["NONE", "DAY_BEFORE", "ON_DUE_DATE", "CUSTOM"]),
+    ),
+    remindAt: z.string().nullable().optional(),
+    remindTime: z.string().nullable().optional(),
+    isApproximate: z.boolean().optional(),
+  })
+  .nullable()
+  .optional();
 
 const patchPendingActionSchema = z.object({
   title: z.string().nullable().optional(),
@@ -34,6 +49,7 @@ const patchPendingActionSchema = z.object({
   dueTime: z.string().nullable().optional(),
   dateApproximate: z.boolean().optional(),
   priority: z.enum(["NORMAL", "URGENT"]).optional(),
+  reminder: reminderDraftSchema,
 });
 
 function assertUuid(
@@ -149,12 +165,16 @@ export function registerPendingActionsRoutes(app: FastifyInstance): void {
       );
     }
 
-    const activeProjects = await projectsRepository.listActiveForRouting();
+    const [activeProjects, timezone] = await Promise.all([
+      projectsRepository.listActiveForRouting(),
+      userSettingsRepository.getTimezone(),
+    ]);
     const validated = revalidateManualTaskDraft({
       currentPayload: existing.payload as unknown as TaskCreatePayload,
       patch: parsed.data,
       projects: activeProjects,
       currentCandidates: existing.candidates,
+      timezone,
     });
 
     const updated = await pendingActionsRepository.updateDraft(db, existing.id, {
@@ -179,10 +199,16 @@ export function registerPendingActionsRoutes(app: FastifyInstance): void {
     const params = request.params as { id: string };
     assertUuid(params.id);
 
-    const result = await pendingActionsRepository.confirm(params.id);
+    const timezone = await userSettingsRepository.getTimezone();
+    const result = await pendingActionsRepository.confirm(params.id, new Date(), timezone);
     return reply.send({
       pendingAction: result.pendingAction,
-      createdEntity: result.createdEntity,
+      createdEntity: result.createdEntity
+        ? {
+            ...result.createdEntity,
+            reminders: result.createdEntity.reminders.map(serializeReminder),
+          }
+        : null,
     });
   });
 

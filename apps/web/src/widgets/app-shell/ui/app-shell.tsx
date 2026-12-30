@@ -9,6 +9,8 @@ import {
 } from "@/entities/assistant-run/model/store";
 import { useAuditStore } from "@/entities/audit/model/store";
 import { useBillingStore } from "@/entities/billing/model/store";
+import { useProjectStore } from "@/entities/project/model/store";
+import { useTaskStore } from "@/entities/task/model/store";
 import { isFocusedRoute } from "@/shared/config/navigation";
 import { Button } from "@/shared/ui/button";
 import { Sheet } from "@/shared/ui/sheet";
@@ -29,6 +31,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pollProcessingRuns = useAssistantRunStore((state) => state.pollProcessingRuns);
   const syncBilling = useBillingStore((state) => state.syncBilling);
   const syncAssistantRuns = useAuditStore((state) => state.syncAssistantRuns);
+  const syncTasks = useTaskStore((state) => state.syncTasks);
+  const syncProjects = useProjectStore((state) => state.syncProjects);
   const setAgentActive = useAssistantRunStore((state) => state.setAgentActive);
   const pendingNavigationHref = useAssistantRunStore((state) => state.pendingNavigationHref);
   const clearPendingNavigation = useAssistantRunStore((state) => state.clearPendingNavigation);
@@ -41,6 +45,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     void syncBilling();
     void syncAssistantRuns();
   }, [syncActiveOnBoot, syncBilling, syncAssistantRuns]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void syncTasks({ force: true });
+        void syncProjects({ force: true });
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [syncTasks, syncProjects]);
 
   useEffect(() => {
     setAgentActive(pathname === "/agent");

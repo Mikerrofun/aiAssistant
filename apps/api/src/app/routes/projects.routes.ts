@@ -3,8 +3,11 @@ import { z } from "zod";
 import { projectsRepository } from "@/entities/project/api/projects.repository";
 import type { ProjectRecord } from "@/entities/project/model/types";
 import { projectNotesRepository } from "@/entities/project-note/api/project-notes.repository";
+import { remindersRepository } from "@/entities/reminder/api/reminders.repository";
 import { tasksRepository } from "@/entities/task/api/tasks.repository";
+import { getWorkspaceMeta } from "@/shared/db/workspace-meta";
 import { AppError } from "@/shared/lib/errors";
+import { serializeReminder } from "./reminders.routes";
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -102,6 +105,11 @@ export function registerProjectsRoutes(app: FastifyInstance): void {
     return reply.send({ projects: rootProjects });
   });
 
+  app.get("/api/projects/meta", async (_request, reply) => {
+    const meta = await getWorkspaceMeta();
+    return reply.send(meta);
+  });
+
   app.get("/api/projects/:id", async (request, reply) => {
     const params = request.params as { id: string };
     const query = request.query as { includeArchivedNotes?: string } | undefined;
@@ -128,11 +136,18 @@ export function registerProjectsRoutes(app: FastifyInstance): void {
       tasksRepository.countActiveByProject(),
     ]);
 
+    const remindersByTask = await remindersRepository.listPendingByTaskIds(
+      projectTasks.map((task) => task.id),
+    );
+
     return reply.send({
       project: serializeProject(project, taskCounts.get(project.id) ?? 0),
       parent: parent ? serializeProject(parent, taskCounts.get(parent.id) ?? 0) : null,
       subprojects: subprojects.map((sub) => serializeProject(sub, taskCounts.get(sub.id) ?? 0)),
-      tasks: projectTasks,
+      tasks: projectTasks.map((task) => ({
+        ...task,
+        reminders: (remindersByTask.get(task.id) ?? []).map(serializeReminder),
+      })),
       notes,
     });
   });

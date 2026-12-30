@@ -85,6 +85,20 @@ function formatSimilarTasksSection(similarTasks: readonly SimilarActiveTask[]): 
   return `Похожие активные задачи (для предотвращения дублей):\n${lines.join("\n")}`;
 }
 
+function formatCurrentLocalTime(now: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")} (${timeZone})`;
+}
+
 function buildTaskCreateUserMessage(
   context: ActionHandlerContext,
   similarTasks: readonly SimilarActiveTask[],
@@ -96,6 +110,7 @@ function buildTaskCreateUserMessage(
   if (formattedContext) {
     sections.push(formattedContext);
   }
+  sections.push(`Текущие дата и время: ${formatCurrentLocalTime(context.now, context.timezone)}`);
   sections.push(formatCalendarForPrompt(calendar, context.timezone));
   sections.push(formatProjectSection(context.router, context.projects));
   if (similarTasks.length > 0) {
@@ -176,6 +191,7 @@ export const taskCreateHandler: ActionHandler<SimilarActiveTask[], TaskCreateLlm
       projects: context.projects,
       similarTasks,
       now: context.now,
+      timezone: context.timezone,
     });
   },
 };

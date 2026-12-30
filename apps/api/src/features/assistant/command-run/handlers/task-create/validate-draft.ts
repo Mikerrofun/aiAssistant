@@ -5,6 +5,14 @@ import type {
   TaskMissingField,
 } from "@/entities/pending-action/model/types";
 import type { ActiveProjectForRouting } from "@/entities/project/model/types";
+import {
+  computeRemindAt,
+  getLocalDateKey,
+  normalizeReminderDraft,
+  parseRemindAtIso,
+} from "@/entities/reminder/lib/compute-remind-at";
+import { DEFAULT_REMINDER_TIMEZONE } from "@/entities/reminder/model/config";
+import type { ReminderDraft } from "@/entities/reminder/model/types";
 import type { SimilarActiveTask } from "@/entities/task/model/types";
 import {
   DUPLICATE_WARNING_MAX,
@@ -77,10 +85,26 @@ export function buildFallbackClarificationQuestion(
   return `Уточните, пожалуйста, ${missingLabels.join(", ")} и ${last} для задачи.`;
 }
 
+function formatSummaryDateTime(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")}`;
+}
+
 function buildAssistantSummary(input: {
   status: "PENDING" | "NEEDS_CLARIFICATION";
   payload: TaskCreatePayload;
   clarificationQuestion: string | null;
+  now: Date;
+  timezone: string;
 }): string {
   const titlePart = input.payload.title ? `«${input.payload.title}»` : "без названия";
   const details: string[] = [];
@@ -97,6 +121,21 @@ function buildAssistantSummary(input: {
   if (input.payload.assignee) {
     details.push(`исполнитель: ${input.payload.assignee}`);
   }
+  const computedReminder = computeRemindAt({
+    draft: input.payload.reminder,
+    dueDate: input.payload.dueDate,
+    dueTime: input.payload.dueTime,
+    now: input.now,
+    timezone: input.timezone,
+  });
+  if (computedReminder) {
+    const approxSuffix = computedReminder.isApproximate ? " (~)" : "";
+    details.push(
+      `напоминание: ${formatSummaryDateTime(computedReminder.remindAt, input.timezone)}${approxSuffix}`,
+    );
+  } else {
+    details.push("без напоминания");
+  }
   const meta = details.length > 0 ? ` (${details.join(", ")})` : "";
 
   if (input.status === "NEEDS_CLARIFICATION" && input.clarificationQuestion) {
@@ -105,12 +144,53 @@ function buildAssistantSummary(input: {
   return `Подготовлена задача ${titlePart}${meta}.`;
 }
 
+function formatLocalTimeHm(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const hour = parts.find((part) => part.type === "hour")?.value ?? "00";
+  const minute = parts.find((part) => part.type === "minute")?.value ?? "00";
+  return `${hour}:${minute}`;
+}
+
+function hydrateReminderAndDueDate(input: {
+  dueDate: string | null;
+  reminder: ReminderDraft | null;
+  timezone: string;
+}): { dueDate: string | null; reminder: ReminderDraft | null } {
+  let dueDate = input.dueDate;
+  let reminder = input.reminder;
+
+  if (reminder?.kind === "CUSTOM" && reminder.remindAt) {
+    const parsedRemindAt = parseRemindAtIso(reminder.remindAt, input.timezone);
+    if (parsedRemindAt) {
+      // Relative phrases like "напомни через 2 часа..." carry a concrete moment even when no
+      // separate deadline was stated; derive dueDate so the draft is immediately confirmable.
+      if (!dueDate) {
+        dueDate = getLocalDateKey(parsedRemindAt, input.timezone);
+      }
+      if (!reminder.remindTime) {
+        reminder = {
+          ...reminder,
+          remindTime: formatLocalTimeHm(parsedRemindAt, input.timezone),
+        };
+      }
+    }
+  }
+
+  return { dueDate, reminder };
+}
+
 export type ValidateTaskDraftInput = {
   draft: TaskCreateLlmOutput;
   router: RouterOutput;
   projects: readonly ActiveProjectForRouting[];
   similarTasks: readonly SimilarActiveTask[];
   now: Date;
+  timezone?: string;
 };
 
 export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposal {
@@ -136,12 +216,18 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
   const parentProjectId = parentProject?.id ?? null;
   const parentProjectName = parentProject?.name ?? null;
 
-  const dueDate = parseValidIsoDate(input.draft.dueDate);
+  const timezone = input.timezone ?? DEFAULT_REMINDER_TIMEZONE;
+  const rawDueDate = parseValidIsoDate(input.draft.dueDate);
   // Time is never synthesized by default, and a standalone time without a valid
   // date is dropped so the card stays consistent.
-  const dueTime = dueDate ? parseValidTime(input.draft.dueTime) : null;
-  const dateApproximate = dueDate ? input.draft.dateApproximate === true : false;
+  const dueTime = rawDueDate ? parseValidTime(input.draft.dueTime) : null;
+  const dateApproximate = rawDueDate ? input.draft.dateApproximate === true : false;
   const priority = input.draft.priority === "URGENT" ? "URGENT" : "NORMAL";
+  const { dueDate, reminder } = hydrateReminderAndDueDate({
+    dueDate: rawDueDate,
+    reminder: normalizeReminderDraft(input.draft.reminder),
+    timezone,
+  });
 
   const missingFields: TaskMissingField[] = [];
   if (!title) missingFields.push("title");
@@ -233,6 +319,7 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
     dueTime,
     dateApproximate,
     priority,
+    reminder,
     missingFields,
     warnings,
   };
@@ -250,7 +337,13 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
     candidates,
     clarificationQuestion,
     expiresAt: new Date(input.now.getTime() + PENDING_ACTION_TTL_MS),
-    assistantSummary: buildAssistantSummary({ status, payload, clarificationQuestion }),
+    assistantSummary: buildAssistantSummary({
+      status,
+      payload,
+      clarificationQuestion,
+      now: input.now,
+      timezone,
+    }),
   };
 }
 
@@ -267,9 +360,11 @@ export type RevalidateManualTaskDraftInput = {
     dueTime: string | null;
     dateApproximate: boolean;
     priority: "NORMAL" | "URGENT";
+    reminder: ReminderDraft | null;
   }>;
   projects: readonly ActiveProjectForRouting[];
   currentCandidates: readonly PendingActionCandidate[];
+  timezone?: string;
 };
 
 export function revalidateManualTaskDraft(input: RevalidateManualTaskDraftInput): {
@@ -318,22 +413,34 @@ export function revalidateManualTaskDraft(input: RevalidateManualTaskDraftInput)
   const parentProjectId = parentProject?.id ?? null;
   const parentProjectName = parentProject?.name ?? null;
 
+  const timezone = input.timezone ?? DEFAULT_REMINDER_TIMEZONE;
   const rawDueDate =
     input.patch.dueDate !== undefined ? input.patch.dueDate : input.currentPayload.dueDate;
-  const dueDate = parseValidIsoDate(rawDueDate);
+  const parsedDueDate = parseValidIsoDate(rawDueDate);
 
   const rawDueTime =
     input.patch.dueTime !== undefined ? input.patch.dueTime : input.currentPayload.dueTime;
-  const dueTime = dueDate ? parseValidTime(rawDueTime) : null;
+  const dueTime = parsedDueDate ? parseValidTime(rawDueTime) : null;
 
   const rawDateApprox =
     input.patch.dateApproximate !== undefined
       ? input.patch.dateApproximate
       : input.currentPayload.dateApproximate;
-  const dateApproximate = dueDate ? rawDateApprox === true : false;
+  const dateApproximate = parsedDueDate ? rawDateApprox === true : false;
 
   const priority =
     (input.patch.priority ?? input.currentPayload.priority) === "URGENT" ? "URGENT" : "NORMAL";
+
+  const rawReminder =
+    input.patch.reminder !== undefined
+      ? normalizeReminderDraft(input.patch.reminder)
+      : normalizeReminderDraft(input.currentPayload.reminder);
+
+  const { dueDate, reminder } = hydrateReminderAndDueDate({
+    dueDate: parsedDueDate,
+    reminder: rawReminder,
+    timezone,
+  });
 
   const missingFields: TaskMissingField[] = [];
   if (!title) missingFields.push("title");
@@ -364,6 +471,7 @@ export function revalidateManualTaskDraft(input: RevalidateManualTaskDraftInput)
     dueTime,
     dateApproximate,
     priority,
+    reminder,
     missingFields,
     warnings: input.currentPayload.warnings ?? [],
   };
