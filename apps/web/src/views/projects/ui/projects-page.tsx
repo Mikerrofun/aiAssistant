@@ -20,7 +20,7 @@ export function ProjectsPage() {
   const loading = useProjectStore((state) => state.loading);
   const loaded = useProjectStore((state) => state.loaded);
   const error = useProjectStore((state) => state.error);
-  const fetchProjects = useProjectStore((state) => state.fetchProjects);
+  const syncProjects = useProjectStore((state) => state.syncProjects);
   const setArchived = useProjectStore((state) => state.setArchived);
   const logAudit = useAuditStore((state) => state.log);
 
@@ -28,8 +28,8 @@ export function ProjectsPage() {
   const [query, setQuery] = useState("");
 
   useEffect(() => {
-    void fetchProjects();
-  }, [fetchProjects]);
+    void syncProjects();
+  }, [syncProjects]);
 
   const { activeProjects, archivedProjects } = useMemo(() => {
     const roots = sortProjectsByPriority(projects.filter((project) => project.parentId === null));
@@ -106,7 +106,7 @@ export function ProjectsPage() {
 
       {error ? <InfoNote>{error}</InfoNote> : null}
 
-      {loading && !loaded ? (
+      {loading && !loaded && projects.length === 0 ? (
         <div className="flex items-center justify-center gap-2 py-10 text-[14px] text-muted-foreground">
           <Loader2 className="size-4 animate-spin" aria-hidden="true" />
           Загружаем проекты…

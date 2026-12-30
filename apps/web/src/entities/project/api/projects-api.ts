@@ -1,4 +1,5 @@
 import { apiRequest } from "@/shared/api/http";
+import type { WorkspaceMeta } from "@/shared/api/workspace-meta";
 import type {
   AgreementStatus,
   Project,
@@ -8,6 +9,10 @@ import type {
   ProjectNoteMetadata,
 } from "../model/types";
 import type { Task } from "@/entities/task/model/types";
+
+export async function fetchProjectsMetaApi(): Promise<WorkspaceMeta> {
+  return apiRequest<WorkspaceMeta>("/api/projects/meta");
+}
 
 type RawProjectNote = {
   id: string;

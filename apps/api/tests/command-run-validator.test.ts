@@ -188,6 +188,7 @@ describe("validateTaskDraft", () => {
       dueTime: "15:30",
       dateApproximate: false,
       priority: "NORMAL",
+      reminder: null,
       missingFields: [],
       warnings: [],
     });

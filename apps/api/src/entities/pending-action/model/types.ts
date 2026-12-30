@@ -4,6 +4,7 @@ import type {
   ProjectNoteMetadata,
   ProjectNoteType,
 } from "@/entities/project-note/model/types";
+import type { ReminderDraft } from "@/entities/reminder/model/types";
 import type { TaskPriority } from "@/entities/task/model/types";
 
 export type PendingActionStatus =
@@ -38,6 +39,7 @@ export type TaskCreatePayload = {
   dueTime: string | null;
   dateApproximate: boolean;
   priority: TaskPriority;
+  reminder?: ReminderDraft | null;
   missingFields: TaskMissingField[];
   warnings: TaskDuplicateWarning[];
 };

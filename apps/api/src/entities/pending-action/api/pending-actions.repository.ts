@@ -1,5 +1,8 @@
 import { and, desc, eq, gt, inArray, lte } from "drizzle-orm";
 import type { DbExecutor } from "@/entities/assistant-context/api/assistant-context.repository";
+import { remindersRepository } from "@/entities/reminder/api/reminders.repository";
+import { normalizeReminderDraft } from "@/entities/reminder/lib/compute-remind-at";
+import type { ReminderRecord } from "@/entities/reminder/model/types";
 import { normalizeDbTime, tasksRepository } from "@/entities/task/api/tasks.repository";
 import type { TaskRecord } from "@/entities/task/model/types";
 import { getDb } from "@/shared/db/client";
@@ -43,6 +46,7 @@ function asTaskCreatePayload(raw: Record<string, unknown>): TaskCreatePayload {
     dueTime: typeof raw.dueTime === "string" ? raw.dueTime.trim() || null : null,
     dateApproximate: raw.dateApproximate === true,
     priority: raw.priority === "URGENT" ? "URGENT" : "NORMAL",
+    reminder: normalizeReminderDraft(raw.reminder),
     missingFields: Array.isArray(raw.missingFields)
       ? (raw.missingFields as TaskMissingField[])
       : [],
@@ -52,9 +56,13 @@ function asTaskCreatePayload(raw: Record<string, unknown>): TaskCreatePayload {
   };
 }
 
+export type ConfirmedTaskWithReminders = TaskRecord & {
+  reminders: ReminderRecord[];
+};
+
 export type ConfirmPendingActionResult = {
   pendingAction: PendingActionRecord;
-  createdEntity: TaskRecord | null;
+  createdEntity: ConfirmedTaskWithReminders | null;
   alreadyApplied: boolean;
 };
 
@@ -202,7 +210,11 @@ export const pendingActionsRepository = {
     return mapPendingActionRow(updated);
   },
 
-  async confirm(id: string, now: Date = new Date()): Promise<ConfirmPendingActionResult> {
+  async confirm(
+    id: string,
+    now: Date = new Date(),
+    timezone?: string,
+  ): Promise<ConfirmPendingActionResult> {
     const outcome = await getDb().transaction(async (tx) => {
       const [locked] = await tx
         .select()
@@ -215,7 +227,7 @@ export const pendingActionsRepository = {
       }
 
       if (locked.status === "APPLIED") {
-        let existingTask: TaskRecord | null = null;
+        let existingTask: ConfirmedTaskWithReminders | null = null;
         if (locked.resultEntityId) {
           const [taskRow] = await tx
             .select()
@@ -223,9 +235,11 @@ export const pendingActionsRepository = {
             .where(eq(tasks.id, locked.resultEntityId))
             .limit(1);
           if (taskRow) {
+            const remindersByTask = await remindersRepository.listPendingByTaskIds([taskRow.id], tx);
             existingTask = {
               ...taskRow,
               dueTime: normalizeDbTime(taskRow.dueTime),
+              reminders: remindersByTask.get(taskRow.id) ?? [],
             };
           }
         }
@@ -313,6 +327,18 @@ export const pendingActionsRepository = {
         status: "IN_PROGRESS",
       });
 
+      const createdReminder =
+        payload.reminder && payload.reminder.kind !== "NONE"
+          ? await remindersRepository.applyDraftForNewTask(tx, {
+              taskId: createdTask.id,
+              draft: payload.reminder,
+              dueDate: createdTask.dueDate,
+              dueTime: createdTask.dueTime,
+              now,
+              timezone,
+            })
+          : null;
+
       const [updatedAction] = await tx
         .update(pendingActions)
         .set({
@@ -327,7 +353,10 @@ export const pendingActionsRepository = {
       return {
         kind: "applied" as const,
         pendingAction: mapPendingActionRow(updatedAction),
-        createdEntity: createdTask,
+        createdEntity: {
+          ...createdTask,
+          reminders: createdReminder ? [createdReminder] : [],
+        },
         alreadyApplied: false,
       };
     });

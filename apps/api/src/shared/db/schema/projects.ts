@@ -40,7 +40,12 @@ export const agreementStatusEnum = pgEnum("agreement_status", [
 ]);
 export const taskPriorityEnum = pgEnum("task_priority", ["NORMAL", "URGENT"]);
 export const taskStatusEnum = pgEnum("task_status", ["IN_PROGRESS", "COMPLETED", "CANCELLED"]);
-export const reminderKindEnum = pgEnum("reminder_kind", ["CUSTOM", "DUE", "OVERDUE_3_DAYS"]);
+export const reminderKindEnum = pgEnum("reminder_kind", [
+  "DAY_BEFORE",
+  "ON_DUE_DATE",
+  "CUSTOM",
+  "OVERDUE_3_DAYS",
+]);
 export const reminderStatusEnum = pgEnum("reminder_status", ["PENDING", "SENT", "CANCELLED"]);
 
 export type ProjectNoteContour =
@@ -138,6 +143,7 @@ export const reminders = pgTable(
       .references(() => tasks.id, { onDelete: "cascade" }),
     kind: reminderKindEnum("kind").notNull().default("CUSTOM"),
     remindAt: timestamp("remind_at", { withTimezone: true }).notNull(),
+    isApproximate: boolean("is_approximate").notNull().default(false),
     status: reminderStatusEnum("status").notNull().default("PENDING"),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

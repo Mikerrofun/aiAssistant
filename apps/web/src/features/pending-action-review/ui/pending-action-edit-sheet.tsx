@@ -1,13 +1,20 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, Clock, Flag, Folder, Loader2 } from "lucide-react";
+import { Bell, CalendarDays, Clock, Flag, Folder, Loader2 } from "lucide-react";
 import type {
   PatchPendingActionInput,
   PendingAction,
 } from "@/entities/pending-action/model/types";
 import { sortProjectsByPriority, type Project } from "@/entities/project/model/types";
+import {
+  buildAndValidateCustomRemindAt,
+  TASK_REMINDER_LABELS,
+  toMskDateAndTimeInputs,
+} from "@/entities/reminder/model/config";
+import type { ReminderDraft, TaskReminderRuleInput } from "@/entities/reminder/model/types";
 import { TASK_PRIORITY_LABELS, type TaskPriority } from "@/entities/task/model/types";
+import { getTodayKey } from "@/shared/lib/date";
 import { Button } from "@/shared/ui/button";
 import { Field, Input, Select, Textarea } from "@/shared/ui/field";
 import { Sheet } from "@/shared/ui/sheet";
@@ -36,6 +43,9 @@ export function PendingActionEditSheet({
   const [assignee, setAssignee] = useState("");
   const [nextStep, setNextStep] = useState("");
   const [description, setDescription] = useState("");
+  const [reminderKind, setReminderKind] = useState<TaskReminderRuleInput>("NONE");
+  const [reminderDate, setReminderDate] = useState("");
+  const [reminderTime, setReminderTime] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +61,22 @@ export function PendingActionEditSheet({
     setAssignee(action.payload.assignee ?? "");
     setNextStep(action.payload.nextStep ?? "");
     setDescription(action.payload.description ?? "");
+    const existingReminder = action.payload.reminder;
+    if (existingReminder && existingReminder.kind !== "NONE") {
+      setReminderKind(existingReminder.kind);
+      if (existingReminder.remindAt) {
+        const parts = toMskDateAndTimeInputs(existingReminder.remindAt);
+        setReminderDate(parts.date);
+        setReminderTime(parts.time);
+      } else {
+        setReminderDate(action.payload.dueDate ?? getTodayKey());
+        setReminderTime(existingReminder.remindTime ?? "09:00");
+      }
+    } else {
+      setReminderKind("NONE");
+      setReminderDate(action.payload.dueDate ?? getTodayKey());
+      setReminderTime("09:00");
+    }
     setError(null);
   }, [action, open]);
 
@@ -78,6 +104,28 @@ export function PendingActionEditSheet({
     event.preventDefault();
     if (!action || saving) return;
 
+    let reminderPayload: ReminderDraft | null = null;
+    if (reminderKind === "CUSTOM") {
+      const validated = buildAndValidateCustomRemindAt(reminderDate, reminderTime);
+      if (validated.error || !validated.iso) {
+        setError(validated.error ?? "Укажите корректную дату и время напоминания");
+        return;
+      }
+      reminderPayload = {
+        kind: "CUSTOM",
+        remindAt: validated.iso,
+        remindTime: reminderTime.trim(),
+        isApproximate: false,
+      };
+    } else if (reminderKind !== "NONE") {
+      reminderPayload = {
+        kind: reminderKind,
+        remindAt: null,
+        remindTime: null,
+        isApproximate: false,
+      };
+    }
+
     setSaving(true);
     setError(null);
     try {
@@ -92,6 +140,7 @@ export function PendingActionEditSheet({
         assignee: assignee.trim() || null,
         nextStep: nextStep.trim() || null,
         description: description.trim() || null,
+        reminder: reminderPayload,
       });
       onClose();
     } catch (caught) {
@@ -196,6 +245,46 @@ export function PendingActionEditSheet({
             ))}
           </Select>
         </Field>
+
+        <Field label="Напоминание" htmlFor="pa-edit-reminder">
+          <Select
+            id="pa-edit-reminder"
+            value={reminderKind}
+            onChange={(event) => setReminderKind(event.target.value as TaskReminderRuleInput)}
+            leadingIcon={<Bell />}
+          >
+            {Object.entries(TASK_REMINDER_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+
+        {reminderKind === "CUSTOM" ? (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Дата напоминания" htmlFor="pa-edit-reminder-date" className="min-w-0">
+              <Input
+                id="pa-edit-reminder-date"
+                type="date"
+                value={reminderDate}
+                onChange={(event) => setReminderDate(event.target.value)}
+                leadingIcon={<CalendarDays />}
+                className="pl-10 pr-2.5"
+              />
+            </Field>
+            <Field label="Время напоминания" htmlFor="pa-edit-reminder-time" className="min-w-0">
+              <Input
+                id="pa-edit-reminder-time"
+                type="time"
+                value={reminderTime}
+                onChange={(event) => setReminderTime(event.target.value)}
+                leadingIcon={<Clock />}
+                className="pl-10 pr-2.5"
+              />
+            </Field>
+          </div>
+        ) : null}
 
         <div className="grid grid-cols-2 gap-3">
           <Field label="Владелец" htmlFor="pa-edit-owner" optional>

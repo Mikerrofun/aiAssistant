@@ -95,8 +95,10 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
   const requestNavigation = useAssistantRunStore((state) => state.requestNavigation);
 
   const projects = useProjectStore((state) => state.projects);
-  const fetchProjects = useProjectStore((state) => state.fetchProjects);
-  const fetchTasks = useTaskStore((state) => state.fetchTasks);
+  const syncProjects = useProjectStore((state) => state.syncProjects);
+  const invalidateProjectsSyncMeta = useProjectStore((state) => state.invalidateSyncMeta);
+  const upsertCreatedTask = useTaskStore((state) => state.upsertCreatedTask);
+  const invalidateTasksSyncMeta = useTaskStore((state) => state.invalidateSyncMeta);
   const logAudit = useAuditStore((state) => state.log);
 
   const pendingActions = usePendingActionStore((state) => state.items);
@@ -128,8 +130,8 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
 
   useEffect(() => {
     void fetchPendingActions({ includeExpired: true });
-    void fetchProjects();
-  }, [fetchPendingActions, fetchProjects]);
+    void syncProjects();
+  }, [fetchPendingActions, syncProjects]);
 
   const seenDoneRunIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -302,13 +304,16 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
     try {
       const result = await confirmPendingAction(action.id);
       if (result.createdEntity) {
+        upsertCreatedTask(result.createdEntity);
         logAudit({
           category: "TASK",
           title: "Задача подтверждена и создана",
           detail: `«${result.createdEntity.title}»`,
         });
+      } else {
+        invalidateTasksSyncMeta();
       }
-      void Promise.all([fetchTasks(), fetchProjects()]);
+      invalidateProjectsSyncMeta();
     } catch (caught) {
       setActionErrors((prev) => ({
         ...prev,

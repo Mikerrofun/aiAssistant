@@ -57,6 +57,13 @@
       "when": 1798644500000,
       "tag": "0007_users_balance_and_run_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798648000000,
+      "tag": "0008_reminders_and_is_approximate",
+      "breakpoints": true
     }
   ]
 }

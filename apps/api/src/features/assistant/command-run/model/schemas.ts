@@ -41,6 +41,33 @@ export const routerOutputSchema = z.object({
     .transform((value) => (typeof value === "string" ? value.trim() : "")),
 });
 
+const reminderDraftLlmSchema = z
+  .object({
+    kind: z.preprocess(
+      normalizedLowercase,
+      z.enum(["none", "day_before", "on_due_date", "custom"]),
+    ),
+    remindAt: nullableTrimmedString,
+    remindTime: nullableTrimmedString,
+    isApproximate: z
+      .boolean()
+      .nullable()
+      .optional()
+      .transform((value) => value === true),
+  })
+  .nullable()
+  .optional()
+  .transform((value) => {
+    if (!value || value.kind === "none") return null;
+    const upperKind = value.kind.toUpperCase() as "DAY_BEFORE" | "ON_DUE_DATE" | "CUSTOM";
+    return {
+      kind: upperKind,
+      remindAt: value.remindAt,
+      remindTime: value.remindTime,
+      isApproximate: value.isApproximate,
+    };
+  });
+
 export const taskCreateLlmOutputSchema = z.object({
   title: nullableTrimmedString,
   description: nullableTrimmedString,
@@ -57,5 +84,6 @@ export const taskCreateLlmOutputSchema = z.object({
   priority: z
     .preprocess(normalizedUppercase, z.enum(["NORMAL", "URGENT"]).nullable().optional())
     .transform((value) => value ?? "NORMAL"),
+  reminder: reminderDraftLlmSchema,
   clarificationQuestion: nullableTrimmedString,
 });
