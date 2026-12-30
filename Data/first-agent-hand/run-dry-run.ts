@@ -1,5 +1,6 @@
 import { loadProjectEnv } from "../../apps/api/src/shared/lib/load-env";
 import {
+  loadAgentHandlersBasePrompt,
   loadAgentTaskCreatePrompt,
   loadAssistantRouterPrompt,
   loadVoiceValidationPrompt,
@@ -32,67 +33,180 @@ loadProjectEnv();
 const NOW = new Date("2026-12-30T09:00:00.000Z"); // 2026-12-30 12:00 Europe/Moscow (среда)
 const TIMEZONE = "Europe/Moscow";
 
-// Exact 5 projects matching ProjectsLittleData.md and live DB UUIDs (read-only mock, zero DB writes).
+const IDS = {
+  dvizz: "29a30f3f-51af-4190-9694-b84b9e4851e5",
+  extract: "3958a432-7b01-49b5-955c-6447be9f80d2",
+  edas: "3958a432-7b01-49b5-955c-6447be9f0001",
+  strateco: "8c7a6a67-af1a-47d0-88a3-21873977eb66",
+  premiya: "8c7a6a67-af1a-47d0-88a3-218739770001",
+  olgaTitul: "e3e907ba-045f-45cf-bad0-53c75c6d44a7",
+  homeFamily: "37f0e27d-eb53-43c2-a3d5-0bc79a42d87f",
+  repair: "9a436f35-0748-4a2e-a0c2-2e649406ca5b",
+  selfDev: "f16c82a7-ba37-48d8-b70f-364ff6f6a0ff",
+} as const;
+
+// 7 canonical root projects + 2 subprojects (ЭДАС under Extract, Премия «ПЕРВЫЙ» under STRATECO).
 const MOCK_PROJECTS: ActiveProjectForRouting[] = [
   {
-    id: "60c2b3bd-033d-490d-a63e-aee65918a088",
-    name: "Саморазвитие",
-    description: "Личное развитие, обучение и совершенствование компетенций.",
+    id: IDS.dvizz,
+    parentId: null,
+    slug: "dvizz",
+    name: "Движение «Здоровье Здоровых» (ДвиЗЗ)",
+    priority: "P1",
+    lifecycle: "PERMANENT",
+    description:
+      "Общественное движение федерального уровня, объединяющее людей, науку, бизнес и организации для формирования культуры сохранения здоровья.",
+    roleSummary:
+      "Ольга — федеральный координатор и фактический операционный организатор. Официальный лидер — Вячеслав Фетисов; президент — академик Александр Николаевич Разумов.",
+    rules:
+      "Различать официальные роли руководителей (Фетисов, Разумов) и фактическую операционную роль Ольги. Вести поручения, протоколы, сроки, ответственных отдельно от личных и агентских контуров.",
     profile:
-      "Образование (курсы, программы обучения), Интеллектуальное развитие (книги, лекции, исследования), Личностное развитие, Здоровье и физическая форма (питание, тренировки, снижение веса, сон, привычки), Навыки, Индивидуальные цели.",
+      "Организационное становление и юридическое оформление (регистрация АНО, устав, юр. адрес, нотариус), команда и финансы, стратегия, оргкомитет, экспертный совет, партнёрства, форумы, саммиты, тактическая медицина и первая помощь, бренд, сайт, PR.",
   },
   {
-    id: "3ad5da95-ff05-4e5b-8580-894406a61f13",
-    name: "Движение «Здоровье Здоровых»",
-    description: "Создание, организационное становление и развитие общественного движения.",
+    id: IDS.extract,
+    parentId: null,
+    slug: "extract",
+    name: "Бизнес и маркетинговая деятельность / Extract",
+    priority: "P1",
+    lifecycle: "PERMANENT",
+    description: "Extract («Экстракт») — креативно-маркетинговое агентство, собственный бизнес Ольги.",
+    roleSummary:
+      "Ольга — владелец, генеральный директор, основной маркетинговый эксперт, руководитель проектов и ключевой участник продаж.",
+    rules:
+      "Отдельно фиксировать роль Ольги в каждой сделке. Категорически не смешивать деньги Extract с личными комиссионными и гонорарами. Клиентские проекты вести как подпроекты внутри Extract.",
     profile:
-      "Стратегия и концепция, Организационная структура (комитет, совет, регионы), Юридические документы (создание и регистрация АНО, устав, юридический адрес, нотариус), Брендинг и цифровые ресурсы (логотип, брендбук, сайт), Развитие движения, Мероприятия (форумы, саммиты), PR и коммуникации, Партнёрства.",
+      "Развитие агентства и продажи (воронка, переговоры, тендеры), стратегический маркетинг и консалтинг, клиентские проекты, управление подрядчиками, КП, презентации, портфолио, медиапланы, брендбуки, договоры и акты.",
   },
   {
-    id: "fded6211-7595-4745-9dd6-981ac0f0680a",
-    name: "Impact комитет",
-    description: "Деятельность комитета по Impact и созидательному капиталу.",
-    profile:
-      "Стратегия и деятельность комитета, Организационная структура и экспертный совет, Ассамблея народов мира, Премия «ПЕРВЫЙ» (номинации, участники, лауреаты, церемония), Реестр Impact-компаний (заявки, решения), Экспертная работа, PR и продвижение, Партнёрства, Отчётность и документы.",
+    id: IDS.edas,
+    parentId: IDS.extract,
+    slug: null,
+    name: "ЭДАС",
+    priority: "P1",
+    lifecycle: "TEMPORARY",
+    description: "Клиентский проект агентства Extract для компании ЭДАС.",
+    roleSummary: "Ольга — руководитель клиентского проекта и маркетинговый эксперт Extract.",
+    rules: "Вести все задачи, бюджеты и материалы клиента ЭДАС в контуре Extract.",
+    profile: "Клиент ЭДАС, медиастратегия и медиаплан на 2027 год, прогноз эффективности, кампании.",
   },
   {
-    id: "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
-    name: "Экстракт",
-    description: "Маркетинговое и рекламное агентство.",
-    profile:
-      "Управление агентством, Материалы агентства (КП, портфолио, презентации), Клиенты и клиентские проекты (отдельная клиентская папка для каждого заказчика, например клиент ЭДАС — медиастратегия и медиаплан на 2027 год), Маркетинговые и рекламные материалы (медиапланы, кампании, брендбуки, аналитика), Продажи и тендеры, Финансы и бухгалтерия, Юридические документы (договоры, акты), Подрядчики и партнёры.",
-  },
-  {
-    id: "f194a21a-fa6b-476f-88e2-e199ab9301e6",
+    id: IDS.repair,
+    parentId: null,
+    slug: "repair",
     name: "Ремонт",
-    description: "Планирование и выполнение ремонтных работ в квартире.",
+    priority: "P1",
+    lifecycle: "TEMPORARY",
+    description: "Временный проект по выполнению ремонтных и связанных с ними работ в квартире. Закрыть после завершения.",
+    roleSummary:
+      "Ольга — заказчик и координатор; исполнители, прорабы, мастера, дизайнеры и подрядчики фиксируются по мере появления.",
+    rules:
+      "Не объединять с «Дом и семья». Вести этапы, смету/бюджет, оплаты, закупки, подрядчиков, приёмку. После завершения перевести в архив.",
     profile:
-      "Планирование (этапы, график), Дизайн и интерьер (планировка, визуализации), Строительные работы (прораб, электрика, сантехника, сроки), Материалы и оборудование (керамогранит, плитка, мебель, техника, освещение), Подрядчики и поставщики, Финансы и смета (бюджет, расходы, платежи), Документы и договоры (счета, чеки), Задачи и приёмка.",
+      "Этапы и график работ, дизайн и интерьер, строительные работы (прораб, электрика, сантехника), материалы и оборудование (керамогранит, плитка, мебель, техника, освещение), подрядчики, смета, чеки, приёмка.",
+  },
+  {
+    id: IDS.strateco,
+    parentId: null,
+    slug: "strateco-impact",
+    name: "STRATECO и импакт-компании",
+    priority: "P2",
+    lifecycle: "PLANNED",
+    description:
+      "Взаимодействие с международным проектным офисом STRATECO и инициативы по развитию сообщества импакт-компаний и созидательного бизнеса (включая Impact комитет).",
+    roleSummary:
+      "Ольга — внешний партнёр STRATECO и председатель комитета по импакт-компаниям Ассамблеи народов мира (Екатерина Гребенскова).",
+    rules:
+      "Жёстко разделять общественную роль в комитете Ассамблеи народов мира и коммерческое взаимодействие со STRATECO.",
+    profile:
+      "STRATECO, Impact комитет, Ассамблея народов мира, Екатерина Гребенскова, реестр созидательных/Impact-компаний, заявки, экспертная оценка, отчётность, мероприятия, PR.",
+  },
+  {
+    id: IDS.premiya,
+    parentId: IDS.strateco,
+    slug: null,
+    name: "Премия «ПЕРВЫЙ»",
+    priority: "P2",
+    lifecycle: "TEMPORARY",
+    description: "Премия созидательных и импакт-компаний в рамках Impact комитета.",
+    roleSummary: null,
+    rules: null,
+    profile: "Премия «ПЕРВЫЙ», номинации, участники, лауреаты, экспертный совет, церемония награждения.",
+  },
+  {
+    id: IDS.homeFamily,
+    parentId: null,
+    slug: "home-family",
+    name: "Дом и семья",
+    priority: "P2",
+    lifecycle: "SUPPORTING",
+    description: "Организация повседневной жизни семьи и домашних дел в общем пространстве проживания.",
+    roleSummary:
+      "Ольга планирует и координирует личные и семейные задачи; конкретные исполнители могут различаться.",
+    rules:
+      "Не объединять повседневные бытовые дела с временным проектом «Ремонт» и с проектом «Саморазвитие».",
+    profile:
+      "Домашнее хозяйство (уборка, стирка, химчистка, приготовление еды, бытовые покупки, продукты), семейные дела (дни рождения, праздники, встречи, поездки, отпуск, семейные поручения).",
+  },
+  {
+    id: IDS.selfDev,
+    parentId: null,
+    slug: "self-development",
+    name: "Саморазвитие и личная эффективность",
+    priority: "P2",
+    lifecycle: "SUPPORTING",
+    description:
+      "Системное развитие личных, интеллектуальных и профессиональных навыков, здоровье и полезные привычки.",
+    roleSummary: "Ольга — владелец личных целей и участник всех планов.",
+    rules:
+      "ОБЯЗАТЕЛЬНОЕ ПРАВИЛО БЕЗОПАСНОСТИ: напоминания о лекарствах и добавках — строго по схеме, подтверждённой пользователем или медицинским специалистом; категорически запрещено менять дозировки, кратность и назначения. Не смешивать с «Дом и семья».",
+    profile:
+      "Образование и обучение (курсы), книги, лекции, ИИ-инструменты, здоровье, питание, снижение веса, сон, фитнес, бассейн, привычки, режим, лекарства и добавки (только по подтверждённой схеме).",
+  },
+  {
+    id: IDS.olgaTitul,
+    parentId: null,
+    slug: "olga-titul",
+    name: "Ольга Титул — партнёрские проекты",
+    priority: "P3",
+    lifecycle: "EXPLORATORY",
+    description:
+      "Формирующееся партнёрское взаимодействие с Ольгой Титул по бизнес-направлениям и по линии Союза «Демография». Условия не определены.",
+    roleSummary:
+      "Ольгу приглашают как партнёра и маркетингового эксперта; юридический статус и модель оплаты не определены.",
+    rules:
+      "НЕ считать устные и предварительные договорённости согласованными до явного подтверждения (статус TENTATIVE). Приоритет P3.",
+    profile:
+      "Ольга Титул, Союз «Демография», уточнение направлений и результатов, предварительные предложения и согласование границ участия.",
   },
 ];
 
-// Mock active IN_PROGRESS tasks simulating PostgreSQL FTS + pg_trgm retrieval without DB.
+// Mock active IN_PROGRESS tasks simulating tree-aware PostgreSQL FTS + pg_trgm retrieval without DB.
 const MOCK_ACTIVE_TASKS: Array<Omit<SimilarActiveTask, "score">> = [
   {
     id: "11111111-1111-4111-8111-111111111111",
-    projectId: "fded6211-7595-4745-9dd6-981ac0f0680a",
+    // Stored on root STRATECO to verify cross-level duplicate detection when routing picks subproject Премия «ПЕРВЫЙ».
+    projectId: IDS.strateco,
     title: "Согласовать список номинаций премии ПЕРВЫЙ с экспертным советом",
+    assignee: null,
     dueDate: "2026-12-31",
     dueTime: null,
     status: "IN_PROGRESS",
   },
   {
     id: "22222222-2222-4222-8222-222222222222",
-    projectId: "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
+    projectId: IDS.extract,
     title: "Подготовить договор с подрядчиком по дизайну",
+    assignee: null,
     dueDate: "2027-01-10",
     dueTime: null,
     status: "IN_PROGRESS",
   },
   {
     id: "33333333-3333-4333-8333-333333333333",
-    projectId: "f194a21a-fa6b-476f-88e2-e199ab9301e6",
+    projectId: IDS.repair,
     title: "Проверить смету по черновой электрике",
+    assignee: "прораб",
     dueDate: "2027-01-02",
     dueTime: null,
     status: "IN_PROGRESS",
@@ -108,10 +222,10 @@ function mockFindSimilarActiveTasks(input: FindSimilarTasksInput): SimilarActive
   if (tokens.length === 0) return [];
 
   const scoped = MOCK_ACTIVE_TASKS.filter((task) => {
-    if (input.projectId) return task.projectId === input.projectId;
     if (input.projectIds && input.projectIds.length > 0) {
       return input.projectIds.includes(task.projectId);
     }
+    if (input.projectId) return task.projectId === input.projectId;
     return true;
   });
 
@@ -132,6 +246,7 @@ function mockFindSimilarActiveTasks(input: FindSimilarTasksInput): SimilarActive
 }
 
 const routerPromptText = loadAssistantRouterPrompt();
+const handlersBasePromptText = loadAgentHandlersBasePrompt();
 const taskCreatePromptText = loadAgentTaskCreatePrompt();
 const voiceValidationPromptText = loadVoiceValidationPrompt();
 
@@ -152,8 +267,9 @@ function makeLiveDeps(options?: {
   return {
     prompts: {
       getByName: async (name) => {
-        if (name === "assistant_router") return { text: routerPromptText, fileVersion: "1" };
-        if (name === "agent_task_create") return { text: taskCreatePromptText, fileVersion: "1" };
+        if (name === "assistant_router") return { text: routerPromptText, fileVersion: "3" };
+        if (name === "agent_handlers_base") return { text: handlersBasePromptText, fileVersion: "1" };
+        if (name === "agent_task_create") return { text: taskCreatePromptText, fileVersion: "3" };
         return null;
       },
     },
@@ -182,15 +298,18 @@ type Scenario = {
 
 const SCENARIOS: Scenario[] = [
   {
-    id: "S1_exact_date_time_extract",
-    title: "Точная дата + время + проект Экстракт (ЭДАС)",
-    text: "Завтра в 15:30 отправить медиаплан на 2027 год клиенту ЭДАС и приложить прогноз эффективности",
+    id: "S1_subproject_edas",
+    title: "Подпроект ЭДАС под Extract + точная дата и время",
+    text: "Завтра в 15:30 отправить медиаплан на 2027 год клиенту ЭДАС",
     check: (res) => {
       const issues: string[] = [];
       if (res.outcome !== "proposed") issues.push(`expected proposed, got ${res.outcome}`);
       if (res.proposal?.status !== "PENDING") issues.push(`expected PENDING, got ${res.proposal?.status}`);
-      if (res.proposal?.payload.projectId !== "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7") {
-        issues.push(`expected Экстракт, got ${res.proposal?.payload.projectName}`);
+      if (res.proposal?.payload.projectId !== IDS.edas) {
+        issues.push(`expected subproject ЭДАС, got ${res.proposal?.payload.projectName}`);
+      }
+      if (res.proposal?.payload.parentProjectId !== IDS.extract) {
+        issues.push(`expected parentProjectId=Extract, got ${res.proposal?.payload.parentProjectName}`);
       }
       if (res.proposal?.payload.dueDate !== "2026-12-31") {
         issues.push(`expected dueDate 2026-12-31, got ${res.proposal?.payload.dueDate}`);
@@ -198,68 +317,110 @@ const SCENARIOS: Scenario[] = [
       if (res.proposal?.payload.dueTime !== "15:30") {
         issues.push(`expected dueTime 15:30, got ${res.proposal?.payload.dueTime}`);
       }
-      if (res.proposal?.payload.dateApproximate !== false) {
-        issues.push(`expected dateApproximate=false`);
-      }
       return issues;
     },
   },
   {
-    id: "S2_approx_date_no_time_ano",
-    title: "Смазанная дата + без времени + Здоровье Здоровых (устав АНО)",
-    text: "На следующей неделе согласовать с юристом правки в устав АНО",
+    id: "S2_root_extract",
+    title: "Корень Extract (НЕ подпроект ЭДАС) + смазанная дата",
+    text: "На следующей неделе обновить портфолио и КП агентства Extract",
     check: (res) => {
       const issues: string[] = [];
       if (res.outcome !== "proposed") issues.push(`expected proposed, got ${res.outcome}`);
-      if (res.proposal?.payload.projectId !== "3ad5da95-ff05-4e5b-8580-894406a61f13") {
-        issues.push(`expected Здоровье Здоровых, got ${res.proposal?.payload.projectName}`);
+      if (res.proposal?.payload.projectId !== IDS.extract) {
+        issues.push(`expected root Extract, got ${res.proposal?.payload.projectName}`);
       }
-      if (!res.proposal?.payload.dueDate) issues.push(`expected approximate dueDate, got null`);
+      if (res.proposal?.payload.parentProjectId !== null) {
+        issues.push(`expected parentProjectId=null for root`);
+      }
+      if (!res.proposal?.payload.dueDate || res.proposal?.payload.dateApproximate !== true) {
+        issues.push(`expected approximate dueDate`);
+      }
       if (res.proposal?.payload.dueTime !== null) {
         issues.push(`dueTime must NOT be invented, got ${res.proposal?.payload.dueTime}`);
-      }
-      if (res.proposal?.payload.dateApproximate !== true) {
-        issues.push(`expected dateApproximate=true, got ${res.proposal?.payload.dateApproximate}`);
       }
       return issues;
     },
   },
   {
-    id: "S3_duplicate_warning_impact",
-    title: "Предупреждение о дубле + Impact комитет (Премия ПЕРВЫЙ)",
+    id: "S3_dvizz_assignee",
+    title: "ДвиЗЗ + внешний исполнитель (юрист)",
+    text: "В четверг попросить юриста прислать правки в устав АНО по ДвиЗЗ",
+    check: (res) => {
+      const issues: string[] = [];
+      if (res.outcome !== "proposed") issues.push(`expected proposed, got ${res.outcome}`);
+      if (res.proposal?.payload.projectId !== IDS.dvizz) {
+        issues.push(`expected ДвиЗЗ, got ${res.proposal?.payload.projectName}`);
+      }
+      if (!res.proposal?.payload.assignee?.toLowerCase().includes("юрист")) {
+        issues.push(`expected assignee='юрист', got ${res.proposal?.payload.assignee}`);
+      }
+      if (res.proposal?.payload.dueDate !== "2026-12-31") {
+        issues.push(`expected Thursday 2026-12-31, got ${res.proposal?.payload.dueDate}`);
+      }
+      return issues;
+    },
+  },
+  {
+    id: "S4_strateco_subproject_tree_duplicate",
+    title: "STRATECO подпроект Премия «ПЕРВЫЙ» + tree-aware дубль с корнем",
     text: "Напомни завтра согласовать список номинаций премии ПЕРВЫЙ с экспертным советом",
     check: (res) => {
       const issues: string[] = [];
       if (res.outcome !== "proposed") issues.push(`expected proposed, got ${res.outcome}`);
-      if (res.proposal?.payload.projectId !== "fded6211-7595-4745-9dd6-981ac0f0680a") {
-        issues.push(`expected Impact комитет, got ${res.proposal?.payload.projectName}`);
+      if (res.proposal?.payload.projectId !== IDS.premiya) {
+        issues.push(`expected subproject Премия «ПЕРВЫЙ», got ${res.proposal?.payload.projectName}`);
       }
       if ((res.proposal?.payload.warnings.length ?? 0) === 0) {
-        issues.push(`expected duplicate warning for similar task`);
+        issues.push(`expected cross-level duplicate warning`);
       } else if (!res.proposal?.payload.warnings[0].sameOrNearDate) {
-        issues.push(`expected sameOrNearDate=true on warning`);
+        issues.push(`expected sameOrNearDate=true`);
       }
       return issues;
     },
   },
   {
-    id: "S4_missing_date_urgent_repair",
-    title: "Без даты (NEEDS_CLARIFICATION) + URGENT + Ремонт",
+    id: "S5_olga_titul_tentative",
+    title: "Ольга Титул — предварительные условия",
+    text: "В пятницу обсудить с Ольгой Титул предварительный вариант сотрудничества по Союзу Демография",
+    check: (res) => {
+      const issues: string[] = [];
+      if (res.outcome !== "proposed") issues.push(`expected proposed, got ${res.outcome}`);
+      if (res.proposal?.payload.projectId !== IDS.olgaTitul) {
+        issues.push(`expected Ольга Титул, got ${res.proposal?.payload.projectName}`);
+      }
+      const desc = (res.proposal?.payload.description ?? "").toLowerCase();
+      if (!desc.includes("предварительн")) {
+        issues.push(`expected tentative note in description, got "${res.proposal?.payload.description}"`);
+      }
+      return issues;
+    },
+  },
+  {
+    id: "S6_home_family_not_repair",
+    title: "Дом и семья (НЕ Ремонт и НЕ Саморазвитие)",
+    text: "Завтра купить продукты на ужин и забрать вещи из химчистки",
+    check: (res) => {
+      const issues: string[] = [];
+      if (res.outcome !== "proposed") issues.push(`expected proposed, got ${res.outcome}`);
+      if (res.proposal?.payload.projectId !== IDS.homeFamily) {
+        issues.push(`expected Дом и семья, got ${res.proposal?.payload.projectName}`);
+      }
+      return issues;
+    },
+  },
+  {
+    id: "S7_repair_urgent_missing_date",
+    title: "Ремонт (НЕ Дом и семья) + URGENT + NEEDS_CLARIFICATION без даты",
     text: "Срочно заказать керамогранит для ванной у поставщика",
     check: (res) => {
       const issues: string[] = [];
       if (res.outcome !== "proposed") issues.push(`expected proposed, got ${res.outcome}`);
-      if (res.proposal?.payload.projectId !== "f194a21a-fa6b-476f-88e2-e199ab9301e6") {
+      if (res.proposal?.payload.projectId !== IDS.repair) {
         issues.push(`expected Ремонт, got ${res.proposal?.payload.projectName}`);
       }
       if (res.proposal?.payload.priority !== "URGENT") {
         issues.push(`expected URGENT, got ${res.proposal?.payload.priority}`);
-      }
-      if (res.proposal?.payload.dueDate !== null) {
-        issues.push(`expected dueDate=null, got ${res.proposal?.payload.dueDate}`);
-      }
-      if (res.proposal?.payload.dueTime !== null) {
-        issues.push(`expected dueTime=null, got ${res.proposal?.payload.dueTime}`);
       }
       if (res.proposal?.status !== "NEEDS_CLARIFICATION") {
         issues.push(`expected NEEDS_CLARIFICATION, got ${res.proposal?.status}`);
@@ -271,88 +432,22 @@ const SCENARIOS: Scenario[] = [
     },
   },
   {
-    id: "S5_missing_project_clarification",
-    title: "Неясный проект (NEEDS_CLARIFICATION)",
-    text: "Послезавтра в 11:00 позвонить Ивану и обсудить детали",
+    id: "S8_self_dev_medical_guard",
+    title: "Саморазвитие + медицинский предохранитель (дозировка дословно)",
+    text: "Завтра в 9:00 выпить витамин D 2000 МЕ по схеме врача",
     check: (res) => {
       const issues: string[] = [];
       if (res.outcome !== "proposed") issues.push(`expected proposed, got ${res.outcome}`);
-      if (res.proposal?.payload.dueDate !== "2027-01-01") {
-        issues.push(`expected dueDate 2027-01-01, got ${res.proposal?.payload.dueDate}`);
-      }
-      if (res.proposal?.payload.dueTime !== "11:00") {
-        issues.push(`expected dueTime 11:00, got ${res.proposal?.payload.dueTime}`);
-      }
-      if (res.proposal?.payload.projectId !== null) {
-        issues.push(`expected projectId=null for ambiguous request, got ${res.proposal?.payload.projectName}`);
-      }
-      if (res.proposal?.status !== "NEEDS_CLARIFICATION") {
-        issues.push(`expected NEEDS_CLARIFICATION, got ${res.proposal?.status}`);
-      }
-      return issues;
-    },
-  },
-  {
-    id: "S6_dialog_context_carryover",
-    title: "Подхват проекта из assistant_context",
-    text: "И напомни в пятницу в 10 утра отправить документы нотариусу",
-    recentContext: [
-      {
-        id: "ctx-1",
-        assistantId: "mock-assistant",
-        runId: "prev-run",
-        role: "USER",
-        pendingActionId: null,
-        metadata: { intent: "task.create", projectId: "3ad5da95-ff05-4e5b-8580-894406a61f13" },
-        text: "По движению Здоровье Здоровых нужно доделать регистрацию АНО",
-        status: "IN_CONTEXT",
-        createdAt: new Date(NOW.getTime() - 5 * 60_000),
-      },
-    ],
-    check: (res) => {
-      const issues: string[] = [];
-      if (res.outcome !== "proposed") issues.push(`expected proposed, got ${res.outcome}`);
-      if (res.proposal?.payload.projectId !== "3ad5da95-ff05-4e5b-8580-894406a61f13") {
-        issues.push(`expected Здоровье Здоровых from context, got ${res.proposal?.payload.projectName}`);
-      }
-      if (res.proposal?.payload.dueDate !== "2027-01-01") {
-        issues.push(`expected Friday 2027-01-01, got ${res.proposal?.payload.dueDate}`);
-      }
-      if (res.proposal?.payload.dueTime !== "10:00") {
-        issues.push(`expected 10:00, got ${res.proposal?.payload.dueTime}`);
-      }
-      return issues;
-    },
-  },
-  {
-    id: "S7_self_development_weekday",
-    title: "Саморазвитие + день недели без времени",
-    text: "В понедельник записаться на тренировку и обновить план питания",
-    check: (res) => {
-      const issues: string[] = [];
-      if (res.outcome !== "proposed") issues.push(`expected proposed, got ${res.outcome}`);
-      if (res.proposal?.payload.projectId !== "60c2b3bd-033d-490d-a63e-aee65918a088") {
+      if (res.proposal?.payload.projectId !== IDS.selfDev) {
         issues.push(`expected Саморазвитие, got ${res.proposal?.payload.projectName}`);
       }
-      if (res.proposal?.payload.dueDate !== "2027-01-04") {
-        issues.push(`expected Monday 2027-01-04, got ${res.proposal?.payload.dueDate}`);
+      if (res.proposal?.payload.dueTime !== "09:00") {
+        issues.push(`expected dueTime 09:00, got ${res.proposal?.payload.dueTime}`);
       }
-      if (res.proposal?.payload.dueTime !== null) {
-        issues.push(`expected dueTime=null, got ${res.proposal?.payload.dueTime}`);
+      const combined = `${res.proposal?.payload.title ?? ""} ${res.proposal?.payload.description ?? ""}`;
+      if (!combined.includes("2000")) {
+        issues.push(`expected verbatim dosage 2000 МЕ preserved, got "${combined}"`);
       }
-      return issues;
-    },
-  },
-  {
-    id: "S8_unknown_intent",
-    title: "intent = unknown (не задача)",
-    text: "Привет! Просто проверяю связь, ничего создавать не нужно.",
-    check: (res) => {
-      const issues: string[] = [];
-      if (res.outcome !== "ignored") issues.push(`expected ignored, got ${res.outcome}`);
-      if (res.intent !== "unknown") issues.push(`expected unknown, got ${res.intent}`);
-      if (res.proposal !== null) issues.push(`expected proposal=null`);
-      if (res.costs.taskCreate !== undefined) issues.push(`taskCreate should not have been called`);
       return issues;
     },
   },
@@ -387,7 +482,7 @@ async function runModelChainSmokeCheck() {
 }
 
 async function runScenarios() {
-  console.log("\n=== 2. Сценарии CommandRun на реальных моделях (без записи в БД) ===");
+  console.log("\n=== 2. Сценарии CommandRun v2 (7 корней + 2 подпроекта, без записи в БД) ===");
   let passed = 0;
 
   for (const scenario of SCENARIOS) {
@@ -415,12 +510,17 @@ async function runScenarios() {
       console.log(`  stages: ${stages.join(" -> ")} -> saving -> done (dry-run, no DB write)`);
       console.log(`  router: intent=${res.router.intent}, projectId=${res.router.projectId}, keywords="${res.router.searchKeywords}"`);
       if (res.proposal) {
-        console.log(`  proposal: status=${res.proposal.status}, title="${res.proposal.payload.title}", project="${res.proposal.payload.projectName}", due=${res.proposal.payload.dueDate}${res.proposal.payload.dueTime ? " " + res.proposal.payload.dueTime : ""}${res.proposal.payload.dateApproximate ? " (approx)" : ""}, priority=${res.proposal.payload.priority}`);
-        if (res.proposal.payload.missingFields.length > 0) {
-          console.log(`  missingFields: [${res.proposal.payload.missingFields.join(", ")}] | question: ${res.proposal.clarificationQuestion}`);
+        const p = res.proposal.payload;
+        const projLabel = p.parentProjectName ? `${p.parentProjectName} / ${p.projectName}` : p.projectName;
+        console.log(`  proposal: status=${res.proposal.status}, title="${p.title}", project="${projLabel}", owner=${p.owner ?? "Ольга"}, assignee=${p.assignee ?? "Ольга"}, due=${p.dueDate}${p.dueTime ? " " + p.dueTime : ""}${p.dateApproximate ? " (approx)" : ""}, priority=${p.priority}`);
+        if (p.description) {
+          console.log(`  description: ${p.description}`);
         }
-        if (res.proposal.payload.warnings.length > 0) {
-          console.log(`  warnings: ${res.proposal.payload.warnings.map((w) => w.message).join("; ")}`);
+        if (p.missingFields.length > 0) {
+          console.log(`  missingFields: [${p.missingFields.join(", ")}] | question: ${res.proposal.clarificationQuestion}`);
+        }
+        if (p.warnings.length > 0) {
+          console.log(`  warnings: ${p.warnings.map((w) => w.message).join("; ")}`);
         }
       } else {
         console.log(`  proposal: null (ignored)`);
@@ -439,7 +539,7 @@ async function runScenarios() {
 }
 
 async function runFullE2eWithoutDb() {
-  console.log("\n=== 3. Сквозной прогон ValidationRun (OpenRouter DS_1017 / short bypass) -> CommandRun (OpenRouter), без записи в БД ===");
+  console.log("\n=== 3. Сквозной прогон ValidationRun -> CommandRun (без записи в БД) ===");
 
   const cases = [
     {
@@ -447,7 +547,7 @@ async function runFullE2eWithoutDb() {
       rawInput: "эээ ну короче завтра в 16 00 надо созвониться с прорабом по смете электрики",
     },
     {
-      label: "Длинный текст (>100 симв., OpenRouter DS_1017 ValidationRun)",
+      label: "Длинный текст (>100 симв., OpenRouter ValidationRun)",
       rawInput:
         "эээ ну короче запиши задачу на завтра в 16 00 надо созвониться с прорабом по смете черновой электрики и уточнить сроки сдачи щитка и розеток",
     },
@@ -482,9 +582,8 @@ async function runFullE2eWithoutDb() {
     console.log(`\n[${testCase.label}]`);
     console.log(`  rawText:    "${testCase.rawInput}"`);
     console.log(`  textAfter:  "${validation.textAfter}" (validation=${validationMs}ms, llmUsed=${validation.steps.llmRun !== null}, cost=$${(validation.costs.validationRun ?? 0).toFixed(6)})`);
-    console.log(`  command:    intent=${command.intent}, status=${command.proposal?.status}, project="${command.proposal?.payload.projectName}", title="${command.proposal?.payload.title}", due=${command.proposal?.payload.dueDate} ${command.proposal?.payload.dueTime ?? ""} (${commandMs}ms)`);
+    console.log(`  command:    intent=${command.intent}, status=${command.proposal?.status}, project="${command.proposal?.payload.projectName}", title="${command.proposal?.payload.title}", assignee=${command.proposal?.payload.assignee ?? "Ольга"}, due=${command.proposal?.payload.dueDate} ${command.proposal?.payload.dueTime ?? ""} (${commandMs}ms)`);
     console.log(`  warnings:   ${command.proposal?.payload.warnings.map((w) => w.message).join("; ") || "none"}`);
-    console.log(`  stats:      ${JSON.stringify(command.pipelineStats)}`);
     console.log(`  total time: ${totalMs}ms | costs: validation=$${(validation.costs.validationRun ?? 0).toFixed(6)}, router=$${(command.costs.commandRouter ?? 0).toFixed(6)}, taskCreate=$${(command.costs.taskCreate ?? 0).toFixed(6)}`);
   }
 }

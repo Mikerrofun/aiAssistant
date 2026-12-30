@@ -1,97 +1,115 @@
 import { create } from "zustand";
-import { makeId } from "@/shared/lib/id";
+import {
+  createTaskApi,
+  fetchTaskByIdApi,
+  fetchTasksApi,
+  setTaskStatusApi,
+  updateTaskApi,
+} from "../api/tasks-api";
 import type { Task, TaskInput, TaskPriority, TaskStatus } from "./types";
+
+function upsertTask(tasks: Task[], item: Task): Task[] {
+  const index = tasks.findIndex((task) => task.id === item.id);
+  if (index === -1) return [item, ...tasks];
+  const next = tasks.slice();
+  next[index] = { ...next[index], ...item };
+  return next;
+}
 
 interface TaskState {
   tasks: Task[];
-  toggleTask: (id: string) => void;
-  createTask: (input: TaskInput) => string;
-  updateTask: (id: string, input: TaskInput) => void;
-  setTaskStatus: (id: string, status: TaskStatus) => void;
-  setPriority: (id: string, priority: TaskPriority) => void;
+  loading: boolean;
+  loaded: boolean;
+  error: string | null;
+  fetchTasks: (params?: { projectId?: string; includeArchivedProjects?: boolean }) => Promise<void>;
+  fetchTaskById: (id: string) => Promise<Task | null>;
+  mergeProjectTasks: (projectId: string, projectTasks: Task[]) => void;
+  toggleTask: (id: string) => Promise<Task | null>;
+  createTask: (input: TaskInput) => Promise<Task>;
+  updateTask: (id: string, input: TaskInput) => Promise<Task>;
+  setTaskStatus: (id: string, status: TaskStatus) => Promise<Task>;
+  setPriority: (id: string, priority: TaskPriority) => Promise<Task>;
 }
 
-export const useTaskStore = create<TaskState>((set) => ({
+export const useTaskStore = create<TaskState>((set, get) => ({
   tasks: [],
-  toggleTask: (id) => {
+  loading: false,
+  loaded: false,
+  error: null,
+
+  fetchTasks: async (params) => {
+    set({ loading: true, error: null });
+    try {
+      const incoming = await fetchTasksApi(params);
+      if (params?.projectId) {
+        set((state) => ({
+          tasks: [
+            ...state.tasks.filter((task) => task.projectId !== params.projectId),
+            ...incoming,
+          ],
+          loading: false,
+          loaded: true,
+        }));
+      } else {
+        set({ tasks: incoming, loading: false, loaded: true, error: null });
+      }
+    } catch (caught) {
+      set({
+        loading: false,
+        error: caught instanceof Error ? caught.message : "Не удалось загрузить задачи",
+      });
+    }
+  },
+
+  fetchTaskById: async (id) => {
+    try {
+      const task = await fetchTaskByIdApi(id);
+      set((state) => ({ tasks: upsertTask(state.tasks, task) }));
+      return task;
+    } catch {
+      return null;
+    }
+  },
+
+  mergeProjectTasks: (projectId, projectTasks) => {
     set((state) => ({
-      tasks: state.tasks.map((task) => {
-        if (task.id !== id) return task;
-        const now = new Date().toISOString();
-        if (task.status === "COMPLETED") {
-          return { ...task, status: "IN_PROGRESS", completedAt: null, updatedAt: now };
-        }
-        return { ...task, status: "COMPLETED", completedAt: now, updatedAt: now };
-      }),
+      tasks: [
+        ...state.tasks.filter((task) => task.projectId !== projectId),
+        ...projectTasks,
+      ],
     }));
   },
-  createTask: (input) => {
-    const id = makeId("task");
-    const now = new Date().toISOString();
-    const task: Task = {
-      id,
-      title: input.title.trim(),
-      description: input.description?.trim() ?? "",
-      projectId: input.projectId,
-      dueDate: input.dueDate,
-      dueTime: input.dueTime || null,
-      dateApproximate: Boolean(input.dateApproximate),
-      priority: input.priority,
-      status: input.status,
-      reminder: input.reminder,
-      reminderTime: input.reminder === "CUSTOM" ? input.reminderTime || null : null,
-      completedAt: input.status === "COMPLETED" ? now : null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    set((state) => ({ tasks: [task, ...state.tasks] }));
-    return id;
+
+  toggleTask: async (id) => {
+    const existing = get().tasks.find((task) => task.id === id);
+    if (!existing) return null;
+    const nextStatus: TaskStatus = existing.status === "COMPLETED" ? "IN_PROGRESS" : "COMPLETED";
+    const updated = await setTaskStatusApi(id, nextStatus);
+    set((state) => ({ tasks: upsertTask(state.tasks, updated) }));
+    return updated;
   },
-  updateTask: (id, input) => {
-    const now = new Date().toISOString();
-    set((state) => ({
-      tasks: state.tasks.map((task) =>
-        task.id === id
-          ? {
-              ...task,
-              title: input.title.trim(),
-              description: input.description?.trim() ?? "",
-              projectId: input.projectId,
-              dueDate: input.dueDate,
-              dueTime: input.dueTime || null,
-              dateApproximate: Boolean(input.dateApproximate),
-              priority: input.priority,
-              status: input.status,
-              reminder: input.reminder,
-              reminderTime: input.reminder === "CUSTOM" ? input.reminderTime || null : null,
-              completedAt:
-                input.status === "COMPLETED" ? (task.completedAt ?? now) : null,
-              updatedAt: now,
-            }
-          : task,
-      ),
-    }));
+
+  createTask: async (input) => {
+    const created = await createTaskApi(input);
+    set((state) => ({ tasks: upsertTask(state.tasks, created) }));
+    return created;
   },
-  setTaskStatus: (id, status) => {
-    const now = new Date().toISOString();
-    set((state) => ({
-      tasks: state.tasks.map((task) =>
-        task.id === id
-          ? {
-              ...task,
-              status,
-              completedAt: status === "COMPLETED" ? (task.completedAt ?? now) : null,
-              updatedAt: now,
-            }
-          : task,
-      ),
-    }));
+
+  updateTask: async (id, input) => {
+    const updated = await updateTaskApi(id, input);
+    set((state) => ({ tasks: upsertTask(state.tasks, updated) }));
+    return updated;
   },
-  setPriority: (id, priority) => {
-    set((state) => ({
-      tasks: state.tasks.map((task) =>
-        task.id === id ? { ...task, priority, updatedAt: new Date().toISOString() } : task,
-      ),
-    }));
+
+  setTaskStatus: async (id, status) => {
+    const updated = await setTaskStatusApi(id, status);
+    set((state) => ({ tasks: upsertTask(state.tasks, updated) }));
+    return updated;
+  },
+
+  setPriority: async (id, priority) => {
+    const updated = await updateTaskApi(id, { priority });
+    set((state) => ({ tasks: upsertTask(state.tasks, updated) }));
+    return updated;
   },
 }));

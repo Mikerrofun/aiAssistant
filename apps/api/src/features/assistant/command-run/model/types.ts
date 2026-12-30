@@ -42,6 +42,9 @@ export type RouterOutput = {
 export type TaskCreateLlmOutput = {
   title: string | null;
   description: string | null;
+  owner?: string | null;
+  assignee?: string | null;
+  nextStep?: string | null;
   dueDate: string | null;
   dueTime: string | null;
   dateApproximate: boolean;
@@ -68,6 +71,7 @@ export type CommandRunPrefetchedData = {
   projects?: ActiveProjectForRouting[];
   recentContext?: AssistantContextEntry[];
   routerPrompt?: PromptLookup | null;
+  handlersBasePrompt?: PromptLookup | null;
   taskCreatePrompt?: PromptLookup | null;
 };
 
@@ -113,6 +117,7 @@ export type ActionHandlerContext = {
   deps: CommandRunDeps;
   costs: AssistantCostBreakdown;
   onStageChange?: CommandRunStageObserver;
+  prefetchedHandlersBasePrompt?: PromptLookup | null;
   prefetchedTaskCreatePrompt?: PromptLookup | null;
 };
 

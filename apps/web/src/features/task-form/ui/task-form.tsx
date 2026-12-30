@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronDown, Clock, Flag, Folder } from "lucide-react";
+import { CalendarDays, ChevronDown, Clock, Flag, Folder, Loader2 } from "lucide-react";
+import { useAuditStore } from "@/entities/audit/model/store";
 import { useProjectStore } from "@/entities/project/model/store";
+import { sortProjectsByPriority } from "@/entities/project/model/types";
 import { useTaskStore } from "@/entities/task/model/store";
 import {
   TASK_PRIORITY_LABELS,
@@ -14,7 +16,7 @@ import {
   type TaskReminder,
   type TaskStatus,
 } from "@/entities/task/model/types";
-import { useAuditStore } from "@/entities/audit/model/store";
+import { cn } from "@/shared/lib/cn";
 import { getTodayKey } from "@/shared/lib/date";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
@@ -23,9 +25,10 @@ import { Field, Input, Select, Textarea } from "@/shared/ui/field";
 import { PageHeading } from "@/shared/ui/page-heading";
 import { StickyBar } from "@/shared/ui/sticky-bar";
 import { Switch } from "@/shared/ui/switch";
-import { cn } from "@/shared/lib/cn";
 
-type FieldErrors = Partial<Record<"title" | "projectId" | "dueDate" | "reminderTime", string>>;
+type FieldErrors = Partial<
+  Record<"title" | "projectId" | "dueDate" | "reminderTime" | "submit", string>
+>;
 
 export function TaskForm({
   mode,
@@ -38,13 +41,20 @@ export function TaskForm({
 }) {
   const router = useRouter();
   const projects = useProjectStore((state) => state.projects);
+  const projectsLoaded = useProjectStore((state) => state.loaded);
+  const fetchProjects = useProjectStore((state) => state.fetchProjects);
   const tasks = useTaskStore((state) => state.tasks);
+  const fetchTaskById = useTaskStore((state) => state.fetchTaskById);
   const createTask = useTaskStore((state) => state.createTask);
   const updateTask = useTaskStore((state) => state.updateTask);
   const setTaskStatus = useTaskStore((state) => state.setTaskStatus);
   const logAudit = useAuditStore((state) => state.log);
 
-  const existingTask = mode === "edit" && taskId ? tasks.find((task) => task.id === taskId) : undefined;
+  const existingTask =
+    mode === "edit" && taskId ? tasks.find((task) => task.id === taskId) : undefined;
+
+  const [loadingTask, setLoadingTask] = useState(mode === "edit" && !existingTask);
+  const [hydratedId, setHydratedId] = useState<string | null>(existingTask?.id ?? null);
 
   const [title, setTitle] = useState(existingTask?.title ?? "");
   const [projectId, setProjectId] = useState(existingTask?.projectId ?? initialProjectId ?? "");
@@ -52,22 +62,86 @@ export function TaskForm({
   const [dueTime, setDueTime] = useState(existingTask?.dueTime ?? "");
   const [priority, setPriority] = useState<TaskPriority>(existingTask?.priority ?? "NORMAL");
   const [status, setStatus] = useState<TaskStatus>(existingTask?.status ?? "IN_PROGRESS");
+  const [owner, setOwner] = useState(existingTask?.owner ?? "");
+  const [assignee, setAssignee] = useState(existingTask?.assignee ?? "");
+  const [nextStep, setNextStep] = useState(existingTask?.nextStep ?? "");
   const [description, setDescription] = useState(existingTask?.description ?? "");
   const [reminder, setReminder] = useState<TaskReminder>(existingTask?.reminder ?? "DAY_BEFORE");
   const [reminderTime, setReminderTime] = useState(existingTask?.reminderTime ?? "09:00");
   const [dateApproximate, setDateApproximate] = useState(Boolean(existingTask?.dateApproximate));
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
 
-  const projectOptions = useMemo(
-    () => projects.filter((project) => !project.archived || project.id === projectId),
-    [projects, projectId],
-  );
+  useEffect(() => {
+    if (!projectsLoaded) {
+      void fetchProjects();
+    }
+  }, [projectsLoaded, fetchProjects]);
+
+  useEffect(() => {
+    if (mode !== "edit" || !taskId) return;
+    if (existingTask && hydratedId !== existingTask.id) {
+      setTitle(existingTask.title);
+      setProjectId(existingTask.projectId ?? "");
+      setDueDate(existingTask.dueDate ?? "");
+      setDueTime(existingTask.dueTime ?? "");
+      setPriority(existingTask.priority);
+      setStatus(existingTask.status);
+      setOwner(existingTask.owner ?? "");
+      setAssignee(existingTask.assignee ?? "");
+      setNextStep(existingTask.nextStep ?? "");
+      setDescription(existingTask.description ?? "");
+      setDateApproximate(Boolean(existingTask.dateApproximate));
+      setHydratedId(existingTask.id);
+      setLoadingTask(false);
+      return;
+    }
+    if (!existingTask) {
+      setLoadingTask(true);
+      void fetchTaskById(taskId).finally(() => setLoadingTask(false));
+    }
+  }, [mode, taskId, existingTask, hydratedId, fetchTaskById]);
+
+  const projectOptions = useMemo(() => {
+    const visible = projects.filter((project) => !project.archived || project.id === projectId);
+    const roots = sortProjectsByPriority(visible.filter((project) => project.parentId === null));
+    const options: Array<{ id: string; label: string }> = [];
+
+    for (const root of roots) {
+      options.push({
+        id: root.id,
+        label: `[${root.priority}] ${root.name}${root.archived ? " · архив" : ""}`,
+      });
+      const subs = sortProjectsByPriority(
+        visible.filter((project) => project.parentId === root.id),
+      );
+      for (const sub of subs) {
+        options.push({
+          id: sub.id,
+          label: `↳ ${root.name} / ${sub.name}${sub.archived ? " · архив" : ""}`,
+        });
+      }
+    }
+    return options;
+  }, [projects, projectId]);
+
+  if (mode === "edit" && loadingTask) {
+    return (
+      <div className="flex items-center justify-center gap-2 py-16 text-[14px] text-muted-foreground">
+        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        Загружаем задачу…
+      </div>
+    );
+  }
 
   if (mode === "edit" && !existingTask) {
     return (
-      <div className="space-y-5 pt-5 pb-6">
-        <PageHeading title="Задача не найдена" description="Возможно, она была удалена или ссылка устарела." />
+      <div className="space-y-5 pb-6 pt-5">
+        <PageHeading
+          title="Задача не найдена"
+          description="Возможно, она была удалена или ссылка устарела."
+        />
         <EmptyState
           title="Не удалось открыть задачу"
           description="Вернитесь к списку проектов и выберите задачу заново."
@@ -77,14 +151,17 @@ export function TaskForm({
     );
   }
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitting) return;
 
     const nextErrors: FieldErrors = {};
     if (!title.trim()) nextErrors.title = "Укажите название задачи";
     if (!projectId) nextErrors.projectId = "Выберите проект";
     if (!dueDate) nextErrors.dueDate = "Укажите дату задачи";
-    if (reminder === "CUSTOM" && !reminderTime) nextErrors.reminderTime = "Укажите время напоминания";
+    if (reminder === "CUSTOM" && !reminderTime) {
+      nextErrors.reminderTime = "Укажите время напоминания";
+    }
 
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
@@ -93,6 +170,9 @@ export function TaskForm({
       title,
       description,
       projectId,
+      owner: owner.trim() || null,
+      assignee: assignee.trim() || null,
+      nextStep: nextStep.trim() || null,
       dueDate,
       dueTime: dueTime || null,
       dateApproximate,
@@ -104,23 +184,31 @@ export function TaskForm({
 
     const projectName = projects.find((project) => project.id === projectId)?.name ?? "Проект";
 
-    if (mode === "create") {
-      createTask(input);
-      logAudit({
-        category: "TASK",
-        title: "Создана задача",
-        detail: `«${input.title.trim()}» · ${projectName}`,
+    setSubmitting(true);
+    try {
+      if (mode === "create") {
+        await createTask(input);
+        logAudit({
+          category: "TASK",
+          title: "Создана задача",
+          detail: `«${input.title.trim()}» · ${projectName}`,
+        });
+      } else if (taskId) {
+        await updateTask(taskId, input);
+        logAudit({
+          category: "TASK",
+          title: "Изменена задача",
+          detail: `«${input.title.trim()}» · ${projectName}`,
+        });
+      }
+      router.push(`/projects/${projectId}`);
+    } catch (caught) {
+      setErrors({
+        submit: caught instanceof Error ? caught.message : "Не удалось сохранить задачу",
       });
-    } else if (taskId) {
-      updateTask(taskId, input);
-      logAudit({
-        category: "TASK",
-        title: "Изменена задача",
-        detail: `«${input.title.trim()}» · ${projectName}`,
-      });
+    } finally {
+      setSubmitting(false);
     }
-
-    router.push(`/projects/${projectId}`);
   };
 
   const handleCancel = () => {
@@ -131,20 +219,33 @@ export function TaskForm({
     }
   };
 
-  const handleCancelTask = () => {
-    if (!taskId) return;
-    setTaskStatus(taskId, "CANCELLED");
-    logAudit({
-      category: "TASK",
-      title: "Задача отменена",
-      detail: `«${existingTask?.title ?? title}»`,
-      outcome: "CANCELLED",
-    });
-    router.push(existingTask?.projectId ? `/projects/${existingTask.projectId}` : "/tasks");
+  const handleCancelTask = async () => {
+    if (!taskId || submitting) return;
+    setSubmitting(true);
+    try {
+      await setTaskStatus(taskId, "CANCELLED");
+      logAudit({
+        category: "TASK",
+        title: "Задача отменена",
+        detail: `«${existingTask?.title ?? title}»`,
+        outcome: "CANCELLED",
+      });
+      router.push(existingTask?.projectId ? `/projects/${existingTask.projectId}` : "/tasks");
+    } catch (caught) {
+      setErrors({
+        submit: caught instanceof Error ? caught.message : "Не удалось отменить задачу",
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="flex min-h-full flex-col pt-5">
+    <form
+      onSubmit={(event) => void handleSubmit(event)}
+      noValidate
+      className="flex min-h-full flex-col pt-5"
+    >
       <div className="flex-1 space-y-5">
         <PageHeading
           title={mode === "create" ? "Новая задача" : "Редактирование задачи"}
@@ -163,7 +264,7 @@ export function TaskForm({
             />
           </Field>
 
-          <Field label="Проект" htmlFor="task-project" error={errors.projectId}>
+          <Field label="Проект или подпроект" htmlFor="task-project" error={errors.projectId}>
             <Select
               id="task-project"
               value={projectId}
@@ -175,10 +276,9 @@ export function TaskForm({
               <option value="" disabled>
                 Выберите проект
               </option>
-              {projectOptions.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                  {project.archived ? " · архив" : ""}
+              {projectOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
                 </option>
               ))}
             </Select>
@@ -208,6 +308,34 @@ export function TaskForm({
               />
             </Field>
           </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Владелец" htmlFor="task-owner" optional>
+              <Input
+                id="task-owner"
+                value={owner}
+                onChange={(event) => setOwner(event.target.value)}
+                placeholder="Ольга (по умолчанию)"
+              />
+            </Field>
+            <Field label="Исполнитель" htmlFor="task-assignee" optional>
+              <Input
+                id="task-assignee"
+                value={assignee}
+                onChange={(event) => setAssignee(event.target.value)}
+                placeholder="Ольга (по умолчанию)"
+              />
+            </Field>
+          </div>
+
+          <Field label="Следующий шаг" htmlFor="task-next-step" optional>
+            <Input
+              id="task-next-step"
+              value={nextStep}
+              onChange={(event) => setNextStep(event.target.value)}
+              placeholder="Конкретное ближайшее действие"
+            />
+          </Field>
 
           <Card className="overflow-hidden">
             <button
@@ -248,7 +376,11 @@ export function TaskForm({
                 </Field>
 
                 {reminder === "CUSTOM" ? (
-                  <Field label="Время напоминания" htmlFor="task-reminder-time" error={errors.reminderTime}>
+                  <Field
+                    label="Время напоминания"
+                    htmlFor="task-reminder-time"
+                    error={errors.reminderTime}
+                  >
                     <Input
                       id="task-reminder-time"
                       type="time"
@@ -319,22 +451,30 @@ export function TaskForm({
               rows={3}
             />
           </Field>
+
+          {errors.submit ? (
+            <p role="alert" className="text-[13px] font-medium text-destructive">
+              {errors.submit}
+            </p>
+          ) : null}
         </div>
       </div>
 
       <StickyBar>
-        <Button type="submit" size="lg" className="w-full">
+        <Button type="submit" size="lg" className="w-full" disabled={submitting}>
+          {submitting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
           {mode === "create" ? "Подтвердить создание" : "Сохранить изменения"}
         </Button>
         <div className="mt-1 flex items-center justify-center gap-2">
-          <Button type="button" variant="ghost" onClick={handleCancel}>
+          <Button type="button" variant="ghost" onClick={handleCancel} disabled={submitting}>
             Отмена
           </Button>
           {mode === "edit" && existingTask && existingTask.status !== "CANCELLED" ? (
             <Button
               type="button"
               variant="ghost"
-              onClick={handleCancelTask}
+              disabled={submitting}
+              onClick={() => void handleCancelTask()}
               className="text-destructive hover:bg-destructive-soft hover:text-destructive"
             >
               Отменить задачу

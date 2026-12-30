@@ -9,7 +9,12 @@ import { hasLetters } from "../lib/cleaner/helpers";
 import { finalizeTranscript } from "../lib/finalize/finalize-transcript";
 import { PROMPT_NAMES } from "../model/config";
 import { runDiffApply } from "./diff-apply";
-import type { FinalizationResult, ValidationRunDeps, ValidationRunResult } from "./types";
+import type {
+  FinalizationResult,
+  ValidationRunDeps,
+  ValidationRunOptions,
+  ValidationRunResult,
+} from "./types";
 import { runLlmRun, SKIP_LLM_VALIDATION_MAX_CHARS } from "./llm-run";
 
 export { TranscriptPipelineError };
@@ -18,6 +23,7 @@ export type {
   FinalizationResult,
   PromptLookup,
   ValidationRunDeps,
+  ValidationRunOptions,
   ValidationRunResult,
 } from "./types";
 
@@ -35,6 +41,7 @@ function resultWithSteps(
 export async function runValidationRun(
   rawText: string,
   deps: ValidationRunDeps = defaultValidationRunDeps(),
+  options: ValidationRunOptions = {},
 ): Promise<ValidationRunResult> {
   const cleaner = runCleanup(rawText);
   const autofix = runAutofix(cleaner.text, rawText.length);
@@ -54,9 +61,13 @@ export async function runValidationRun(
     );
   }
 
-  // Short texts that already passed Cleaner + Autofix cleanly skip the LLM
-  // editor to avoid multi-second latency on simple commands.
-  if (autofix.validation.ok && autofix.text.length <= SKIP_LLM_VALIDATION_MAX_CHARS) {
+  // Only short typed text inputs skip the LLM editor; voice transcripts always
+  // run LLM validation so phonetic STT slips (e.g. "завтракать" -> "завтра") get fixed.
+  if (
+    options.skipLlmForShortCleanText === true &&
+    autofix.validation.ok &&
+    autofix.text.length <= SKIP_LLM_VALIDATION_MAX_CHARS
+  ) {
     return resultWithSteps(
       finalizeTranscript({
         outcome: hasLetters(autofix.text) ? "ok" : "empty_text",

@@ -1,3 +1,9 @@
+import type { ProjectLifecycle, ProjectPriority } from "@/entities/project/model/types";
+import type {
+  AgreementStatus,
+  ProjectNoteMetadata,
+  ProjectNoteType,
+} from "@/entities/project-note/model/types";
 import type { TaskPriority } from "@/entities/task/model/types";
 
 export type PendingActionStatus =
@@ -23,12 +29,38 @@ export type TaskCreatePayload = {
   description: string | null;
   projectId: string | null;
   projectName: string | null;
+  parentProjectId: string | null;
+  parentProjectName: string | null;
+  owner: string | null;
+  assignee: string | null;
+  nextStep: string | null;
   dueDate: string | null;
   dueTime: string | null;
   dateApproximate: boolean;
   priority: TaskPriority;
   missingFields: TaskMissingField[];
   warnings: TaskDuplicateWarning[];
+};
+
+// Forward-compatible payload contracts for Phase 2 AI tools.
+export type ProjectCreatePayload = {
+  name: string | null;
+  description: string | null;
+  profile: string | null;
+  parentProjectId: string | null;
+  priority: ProjectPriority;
+  lifecycle: ProjectLifecycle;
+  roleSummary: string | null;
+  rules: string | null;
+};
+
+export type ProjectNoteCreatePayload = {
+  projectId: string | null;
+  type: ProjectNoteType;
+  title: string | null;
+  content: string | null;
+  agreementStatus: AgreementStatus | null;
+  metadata: ProjectNoteMetadata | null;
 };
 
 export type ProjectCandidateConfidence = "high" | "medium" | "low";
@@ -51,6 +83,22 @@ export type PendingActionCandidate =
       sameOrNearDate: boolean;
     };
 
+export type PendingActionRecord = {
+  id: string;
+  assistantId: string;
+  runId: string | null;
+  actionType: string;
+  payload: Record<string, unknown>;
+  status: PendingActionStatus;
+  candidates: PendingActionCandidate[];
+  clarificationQuestion: string | null;
+  resultEntityId: string | null;
+  expiresAt: Date;
+  resolvedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
 export type CreatePendingActionInput = {
   assistantId: string;
   runId: string;
@@ -60,4 +108,11 @@ export type CreatePendingActionInput = {
   candidates: PendingActionCandidate[];
   clarificationQuestion: string | null;
   expiresAt: Date;
+};
+
+export type UpdatePendingActionDraftInput = {
+  payload: Record<string, unknown>;
+  status: "PENDING" | "NEEDS_CLARIFICATION";
+  candidates?: PendingActionCandidate[];
+  clarificationQuestion: string | null;
 };

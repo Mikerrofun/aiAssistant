@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarClock, CalendarDays, CheckCircle2, Plus } from "lucide-react";
+import { CalendarClock, CalendarDays, CheckCircle2, Loader2, Plus } from "lucide-react";
 import { useAuditStore } from "@/entities/audit/model/store";
 import { useProjectStore } from "@/entities/project/model/store";
+import { PROJECT_PRIORITY_RANK } from "@/entities/project/model/types";
 import { useTaskStore } from "@/entities/task/model/store";
 import type { Task } from "@/entities/task/model/types";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/shared/lib/date";
 import { buttonStyles } from "@/shared/ui/button";
 import { EmptyState } from "@/shared/ui/empty-state";
+import { InfoNote } from "@/shared/ui/info-note";
 import { PageHeading } from "@/shared/ui/page-heading";
 import { SegmentedTabs } from "@/shared/ui/segmented-tabs";
 import { TasksGroups, type TasksTab } from "./tasks-groups";
@@ -26,16 +28,33 @@ const TAB_TITLES: Record<TasksTab, string> = {
   overdue: "Просрочено",
 };
 
-function sortByTime(tasks: Task[]) {
-  return tasks.slice().sort((a, b) => timeToMinutes(a.dueTime) - timeToMinutes(b.dueTime));
+function taskPriorityRank(task: Task): number {
+  return task.priority === "URGENT" ? 0 : 1;
+}
+
+function sortByPriorityAndTime(tasks: Task[]) {
+  return tasks.slice().sort((a, b) => {
+    const priorityDiff = taskPriorityRank(a) - taskPriorityRank(b);
+    if (priorityDiff !== 0) return priorityDiff;
+    return timeToMinutes(a.dueTime) - timeToMinutes(b.dueTime);
+  });
 }
 
 export function TasksPage() {
   const projects = useProjectStore((state) => state.projects);
+  const fetchProjects = useProjectStore((state) => state.fetchProjects);
   const tasks = useTaskStore((state) => state.tasks);
+  const loading = useTaskStore((state) => state.loading);
+  const loaded = useTaskStore((state) => state.loaded);
+  const error = useTaskStore((state) => state.error);
+  const fetchTasks = useTaskStore((state) => state.fetchTasks);
   const toggleTask = useTaskStore((state) => state.toggleTask);
   const logAudit = useAuditStore((state) => state.log);
   const [tab, setTab] = useState<TasksTab>("today");
+
+  useEffect(() => {
+    void Promise.all([fetchProjects(), fetchTasks()]);
+  }, [fetchProjects, fetchTasks]);
 
   const todayKey = getTodayKey();
   const tomorrowKey = shiftDateKey(todayKey, 1);
@@ -44,43 +63,66 @@ export function TasksPage() {
     const activeTasks = tasks.filter((task) => task.status === "IN_PROGRESS");
 
     const grouped: Record<TasksTab, Task[]> = {
-      today: sortByTime(activeTasks.filter((task) => task.dueDate === todayKey)),
-      tomorrow: sortByTime(activeTasks.filter((task) => task.dueDate === tomorrowKey)),
+      today: sortByPriorityAndTime(activeTasks.filter((task) => task.dueDate === todayKey)),
+      tomorrow: sortByPriorityAndTime(activeTasks.filter((task) => task.dueDate === tomorrowKey)),
       overdue: activeTasks
-        .filter((task) => task.dueDate < todayKey)
+        .filter((task) => task.dueDate !== null && task.dueDate < todayKey)
         .sort((a, b) => {
-          if (a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
+          const priorityDiff = taskPriorityRank(a) - taskPriorityRank(b);
+          if (priorityDiff !== 0) return priorityDiff;
+          const left = a.dueDate ?? "";
+          const right = b.dueDate ?? "";
+          if (left !== right) return left < right ? -1 : 1;
           return timeToMinutes(a.dueTime) - timeToMinutes(b.dueTime);
         }),
     };
 
+    const projectById = new Map(projects.map((project) => [project.id, project]));
     const currentTasks = grouped[tab];
     const groupMap = new Map<string, Task[]>();
+
     for (const task of currentTasks) {
-      const key = task.projectId ?? "none";
-      const bucket = groupMap.get(key);
+      const taskProject = task.projectId ? projectById.get(task.projectId) : undefined;
+      const rootKey =
+        task.parentProjectId ?? taskProject?.parentId ?? task.projectId ?? "none";
+      const bucket = groupMap.get(rootKey);
       if (bucket) {
         bucket.push(task);
       } else {
-        groupMap.set(key, [task]);
+        groupMap.set(rootKey, [task]);
       }
     }
 
-    const projectOrder = new Map(projects.map((project, index) => [project.id, index]));
-    const taskGroups = Array.from(groupMap.entries()).sort(
-      (a, b) =>
-        (projectOrder.get(a[0]) ?? Number.MAX_SAFE_INTEGER) -
-        (projectOrder.get(b[0]) ?? Number.MAX_SAFE_INTEGER),
-    );
-    const projectById = new Map(projects.map((project) => [project.id, project]));
+    const taskGroups = Array.from(groupMap.entries()).sort((a, b) => {
+      const leftProject = projectById.get(a[0]);
+      const rightProject = projectById.get(b[0]);
+      const leftPriority =
+        leftProject?.priority ??
+        a[1][0]?.parentProjectPriority ??
+        a[1][0]?.projectPriority ??
+        null;
+      const rightPriority =
+        rightProject?.priority ??
+        b[1][0]?.parentProjectPriority ??
+        b[1][0]?.projectPriority ??
+        null;
 
-    return { taskGroups, projectById, currentTasks: grouped[tab] };
+      const leftRank = leftPriority ? PROJECT_PRIORITY_RANK[leftPriority] : 99;
+      const rightRank = rightPriority ? PROJECT_PRIORITY_RANK[rightPriority] : 99;
+      if (leftRank !== rightRank) return leftRank - rightRank;
+
+      const leftName = leftProject?.name ?? a[1][0]?.parentProjectName ?? a[1][0]?.projectName ?? "яяя";
+      const rightName = rightProject?.name ?? b[1][0]?.parentProjectName ?? b[1][0]?.projectName ?? "яяя";
+      return leftName.localeCompare(rightName, "ru");
+    });
+
+    return { taskGroups, projectById, currentTasks };
   }, [tasks, projects, tab, todayKey, tomorrowKey]);
 
-  const handleToggle = (taskId: string) => {
+  const handleToggle = async (taskId: string) => {
     const task = currentTasks.find((item) => item.id === taskId);
     if (!task) return;
-    toggleTask(taskId);
+    await toggleTask(taskId);
     logAudit({
       category: "TASK",
       title: "Задача отмечена выполненной",
@@ -120,54 +162,63 @@ export function TasksPage() {
         onChange={(value) => setTab(value as TasksTab)}
       />
 
+      {error ? <InfoNote>{error}</InfoNote> : null}
+
       <h2 className="font-display text-[18px] font-bold tracking-[-0.01em] text-foreground">
         {TAB_TITLES[tab]} · {tasksCountLabel(currentTasks.length)}
       </h2>
 
-      <div key={tab} className="animate-fade-in">
-        {currentTasks.length === 0 ? (
-          <>
-            {tab === "today" ? (
-              <EmptyState
-                icon={<CalendarDays />}
-                title="На сегодня задач нет"
-                description="Добавьте задачу вручную или надиктуйте её агенту — она появится здесь и в проекте."
-                action={
-                  <Link
-                    href="/tasks/new"
-                    className={buttonStyles({ variant: "primary-soft", size: "sm" })}
-                  >
-                    <Plus className="size-4" aria-hidden="true" />
-                    Добавить задачу
-                  </Link>
-                }
-              />
-            ) : null}
-            {tab === "tomorrow" ? (
-              <EmptyState
-                icon={<CalendarClock />}
-                title="На завтра задач нет"
-                description="Задачи на завтра появятся здесь, даже если точное время не указано."
-              />
-            ) : null}
-            {tab === "overdue" ? (
-              <EmptyState
-                icon={<CheckCircle2 />}
-                title="Просроченных задач нет"
-                description="Все активные задачи идут по сроку."
-              />
-            ) : null}
-          </>
-        ) : (
-          <TasksGroups
-            groups={taskGroups}
-            projectById={projectById}
-            tab={tab}
-            todayKey={todayKey}
-            onToggle={handleToggle}
-          />
-        )}
-      </div>
+      {loading && !loaded ? (
+        <div className="flex items-center justify-center gap-2 py-10 text-[14px] text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+          Загружаем задачи…
+        </div>
+      ) : (
+        <div key={tab} className="animate-fade-in">
+          {currentTasks.length === 0 ? (
+            <>
+              {tab === "today" ? (
+                <EmptyState
+                  icon={<CalendarDays />}
+                  title="На сегодня задач нет"
+                  description="Добавьте задачу вручную или надиктуйте её агенту — она появится здесь и в проекте."
+                  action={
+                    <Link
+                      href="/tasks/new"
+                      className={buttonStyles({ variant: "primary-soft", size: "sm" })}
+                    >
+                      <Plus className="size-4" aria-hidden="true" />
+                      Добавить задачу
+                    </Link>
+                  }
+                />
+              ) : null}
+              {tab === "tomorrow" ? (
+                <EmptyState
+                  icon={<CalendarClock />}
+                  title="На завтра задач нет"
+                  description="Задачи на завтра появятся здесь, даже если точное время не указано."
+                />
+              ) : null}
+              {tab === "overdue" ? (
+                <EmptyState
+                  icon={<CheckCircle2 />}
+                  title="Просроченных задач нет"
+                  description="Все активные задачи идут по сроку."
+                />
+              ) : null}
+            </>
+          ) : (
+            <TasksGroups
+              groups={taskGroups}
+              projectById={projectById}
+              tab={tab}
+              todayKey={todayKey}
+              onToggle={(id) => void handleToggle(id)}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

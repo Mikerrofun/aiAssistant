@@ -149,9 +149,15 @@ function makeCommandDeps(options?: {
       listActiveForRouting: async () => [
         {
           id: "proj-1",
+          parentId: null,
+          slug: "repair",
           name: "Ремонт",
           description: "Квартира",
           profile: "Ремонт, подрядчики, материалы",
+          roleSummary: "Ольга — заказчик",
+          rules: "Не объединять с Дом и семья.",
+          priority: "P1",
+          lifecycle: "TEMPORARY",
         },
       ],
     },

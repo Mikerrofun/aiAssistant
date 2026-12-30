@@ -1,14 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import { Loader2 } from "lucide-react";
+import { useAuditStore } from "@/entities/audit/model/store";
 import { useProjectStore } from "@/entities/project/model/store";
 import { PROJECT_ENTRY_KIND_LABELS, type ProjectEntryKind } from "@/entities/project/model/types";
-import { useAuditStore } from "@/entities/audit/model/store";
 import { Button } from "@/shared/ui/button";
 import { Field, Input, Select, Textarea } from "@/shared/ui/field";
+import { InfoNote } from "@/shared/ui/info-note";
 import { Sheet } from "@/shared/ui/sheet";
 
-type FieldErrors = Partial<Record<"title" | "body", string>>;
+type FieldErrors = Partial<Record<"title" | "body" | "submit", string>>;
 
 export function AddEntrySheet({
   open,
@@ -27,6 +29,7 @@ export function AddEntrySheet({
   const [kind, setKind] = useState<ProjectEntryKind>("NOTE");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
 
   const reset = () => {
@@ -37,26 +40,38 @@ export function AddEntrySheet({
   };
 
   const handleClose = () => {
+    if (submitting) return;
     reset();
     onClose();
   };
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitting) return;
+
     const nextErrors: FieldErrors = {};
     if (!title.trim()) nextErrors.title = "Укажите заголовок";
     if (!body.trim()) nextErrors.body = "Добавьте текст записи";
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    addEntry({ projectId, kind, title, body });
-    logAudit({
-      category: "PROJECT",
-      title: "Добавлена запись в проект",
-      detail: `«${projectName}» · ${PROJECT_ENTRY_KIND_LABELS[kind]}: ${title.trim()}`,
-    });
-    reset();
-    onClose();
+    setSubmitting(true);
+    try {
+      await addEntry({ projectId, kind, title, body });
+      logAudit({
+        category: "PROJECT",
+        title: "Добавлена запись в проект",
+        detail: `«${projectName}» · ${PROJECT_ENTRY_KIND_LABELS[kind]}: ${title.trim()}`,
+      });
+      reset();
+      onClose();
+    } catch (caught) {
+      setErrors({
+        submit: caught instanceof Error ? caught.message : "Не удалось сохранить запись",
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -66,7 +81,12 @@ export function AddEntrySheet({
       title="Новая запись"
       description={`Заметка, решение, договорённость или материал для проекта «${projectName}».`}
     >
-      <form id="project-entry-form" onSubmit={handleSubmit} noValidate className="space-y-4">
+      <form
+        id="project-entry-form"
+        onSubmit={(event) => void handleSubmit(event)}
+        noValidate
+        className="space-y-4"
+      >
         <Field label="Тип записи" htmlFor="entry-kind">
           <Select
             id="entry-kind"
@@ -80,6 +100,13 @@ export function AddEntrySheet({
             ))}
           </Select>
         </Field>
+
+        {kind === "AGREEMENT" ? (
+          <InfoNote>
+            Договорённость создаётся со статусом «Предварительная» — подтвердить её можно прямо в
+            карточке после согласования.
+          </InfoNote>
+        ) : null}
 
         <Field label="Заголовок" htmlFor="entry-title" error={errors.title}>
           <Input
@@ -102,11 +129,24 @@ export function AddEntrySheet({
           />
         </Field>
 
+        {errors.submit ? (
+          <p role="alert" className="text-[12px] font-medium text-destructive">
+            {errors.submit}
+          </p>
+        ) : null}
+
         <div className="flex gap-2 pt-1">
-          <Button type="button" variant="secondary" className="flex-1" onClick={handleClose}>
+          <Button
+            type="button"
+            variant="secondary"
+            className="flex-1"
+            onClick={handleClose}
+            disabled={submitting}
+          >
             Отмена
           </Button>
-          <Button type="submit" className="flex-1">
+          <Button type="submit" className="flex-1" disabled={submitting}>
+            {submitting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
             Добавить
           </Button>
         </div>

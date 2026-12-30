@@ -17,7 +17,7 @@ function depsWith(callModel: LlmCallModel, promptExists = true): ValidationRunDe
 }
 
 describe("runValidationRun", () => {
-  it("skips LLM when autofix succeeds and text length is <= 100 chars", async () => {
+  it("skips LLM when skipLlmForShortCleanText is enabled and text length is <= 100 chars", async () => {
     let called = false;
     const result = await runValidationRun(
       "привет мир",
@@ -25,6 +25,7 @@ describe("runValidationRun", () => {
         called = true;
         return { rawContent: '{"edits":[]}' };
       }),
+      { skipLlmForShortCleanText: true },
     );
 
     expect(called).toBe(false);
@@ -34,6 +35,21 @@ describe("runValidationRun", () => {
     expect(result.promptVersion).toBeNull();
     expect(result.costs).toEqual({});
     expect(result.steps.llmRun).toBeNull();
+  });
+
+  it("still runs LLM on short text when skipLlmForShortCleanText is disabled (voice path)", async () => {
+    let called = false;
+    const result = await runValidationRun(
+      "завтракать в 3",
+      depsWith(async () => {
+        called = true;
+        return { rawContent: '{"edits":[{"input":"завтракать","replace":"завтра"}]}' };
+      }),
+      { skipLlmForShortCleanText: false },
+    );
+
+    expect(called).toBe(true);
+    expect(result.textAfter).toBe("завтра в 3");
   });
 
   it("applies valid LLM edits for texts over 100 chars", async () => {

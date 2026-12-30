@@ -5,8 +5,12 @@ import { MAX_AUDIO_BYTES } from "@/features/assistant/voice-input/model/config";
 import { getServerConfig } from "@/shared/lib/env";
 import { AppError } from "@/shared/lib/errors";
 import { registerModelsRoutes } from "./routes/models.routes";
+import { registerPendingActionsRoutes } from "./routes/pending-actions.routes";
+import { registerProjectNotesRoutes } from "./routes/project-notes.routes";
+import { registerProjectsRoutes } from "./routes/projects.routes";
 import { registerRunsRoutes } from "./routes/runs.routes";
 import { registerSettingsRoutes } from "./routes/settings.routes";
+import { registerTasksRoutes } from "./routes/tasks.routes";
 import { registerTextRoutes } from "./routes/text.routes";
 import { registerVoiceRoutes } from "./routes/voice.routes";
 
@@ -76,6 +80,10 @@ export async function createApp(): Promise<FastifyInstance> {
   registerRunsRoutes(app);
   registerModelsRoutes(app);
   registerSettingsRoutes(app);
+  registerProjectsRoutes(app);
+  registerProjectNotesRoutes(app);
+  registerTasksRoutes(app);
+  registerPendingActionsRoutes(app);
 
   return app;
 }

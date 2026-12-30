@@ -12,6 +12,7 @@
     "db:generate": "pnpm --filter @ai-assistant/api db:generate",
     "db:migrate": "pnpm --filter @ai-assistant/api db:migrate",
     "db:seed": "pnpm --filter @ai-assistant/api db:seed",
+    "db:sync-projects": "pnpm --filter @ai-assistant/api db:sync-projects",
     "benchmark:voice": "pnpm --filter @ai-assistant/api benchmark:voice"
   }
 }

@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type FormEvent,
@@ -13,6 +14,7 @@ import Link from "next/link";
 import {
   AlertCircle,
   Check,
+  CheckCircle2,
   Copy,
   FolderPlus,
   Loader2,
@@ -32,6 +34,16 @@ import {
   RUN_STAGE_LABELS,
   type AssistantRunHistoryItem,
 } from "@/entities/assistant-run/model/types";
+import { useAuditStore } from "@/entities/audit/model/store";
+import { usePendingActionStore } from "@/entities/pending-action/model/store";
+import type {
+  PatchPendingActionInput,
+  PendingAction,
+} from "@/entities/pending-action/model/types";
+import { useProjectStore } from "@/entities/project/model/store";
+import { useTaskStore } from "@/entities/task/model/store";
+import { PendingActionCard } from "@/features/pending-action-review/ui/pending-action-card";
+import { PendingActionEditSheet } from "@/features/pending-action-review/ui/pending-action-edit-sheet";
 import {
   ApiError,
   VoiceRecorder,
@@ -43,6 +55,7 @@ import {
 import { formatDateTime } from "@/shared/lib/date";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
+import { Chip } from "@/shared/ui/chip";
 import { Field, Textarea } from "@/shared/ui/field";
 import { PageHeading } from "@/shared/ui/page-heading";
 import { SegmentedTabs } from "@/shared/ui/segmented-tabs";
@@ -81,6 +94,22 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
   const setRecordingActive = useAssistantRunStore((state) => state.setRecordingActive);
   const requestNavigation = useAssistantRunStore((state) => state.requestNavigation);
 
+  const projects = useProjectStore((state) => state.projects);
+  const fetchProjects = useProjectStore((state) => state.fetchProjects);
+  const fetchTasks = useTaskStore((state) => state.fetchTasks);
+  const logAudit = useAuditStore((state) => state.log);
+
+  const pendingActions = usePendingActionStore((state) => state.items);
+  const dismissedPendingIds = usePendingActionStore((state) => state.dismissedIds);
+  const busyPendingIds = usePendingActionStore((state) => state.busyIds);
+  const confirmedNotices = usePendingActionStore((state) => state.confirmedNotices);
+  const fetchPendingActions = usePendingActionStore((state) => state.fetchPendingActions);
+  const patchPendingAction = usePendingActionStore((state) => state.patchPendingAction);
+  const confirmPendingAction = usePendingActionStore((state) => state.confirmPendingAction);
+  const cancelPendingAction = usePendingActionStore((state) => state.cancelPendingAction);
+  const dismissExpiredPending = usePendingActionStore((state) => state.dismissExpired);
+  const dismissConfirmedNotice = usePendingActionStore((state) => state.dismissConfirmedNotice);
+
   const [mode, setMode] = useState<InputMode>("voice");
   const [uploadingVoice, setUploadingVoice] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -88,12 +117,34 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
   const [textError, setTextError] = useState<string | null>(null);
   const [textSubmitting, setTextSubmitting] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingAction, setEditingAction] = useState<PendingAction | null>(null);
+  const [actionErrors, setActionErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (initialRunId) {
       void loadRunById(initialRunId);
     }
   }, [initialRunId, loadRunById]);
+
+  useEffect(() => {
+    void fetchPendingActions({ includeExpired: true });
+    void fetchProjects();
+  }, [fetchPendingActions, fetchProjects]);
+
+  const seenDoneRunIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const doneRunIds = runs.filter((run) => run.status === "DONE").map((run) => run.id);
+    let hasNewlyFinished = false;
+    for (const id of doneRunIds) {
+      if (!seenDoneRunIdsRef.current.has(id)) {
+        seenDoneRunIdsRef.current.add(id);
+        hasNewlyFinished = true;
+      }
+    }
+    if (hasNewlyFinished) {
+      void fetchPendingActions({ includeExpired: true });
+    }
+  }, [runs, fetchPendingActions]);
 
   const handleRecording = useCallback(
     async (result: VoiceRecordingResult) => {
@@ -220,9 +271,99 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
     }
   };
 
+  const clearActionError = (id: string) => {
+    setActionErrors((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  };
+
+  const handleQuickSelectProject = async (actionId: string, projectId: string) => {
+    clearActionError(actionId);
+    try {
+      await patchPendingAction(actionId, { projectId });
+    } catch (caught) {
+      setActionErrors((prev) => ({
+        ...prev,
+        [actionId]: caught instanceof Error ? caught.message : "Не удалось выбрать проект",
+      }));
+    }
+  };
+
+  const handleSaveDraft = async (actionId: string, patch: PatchPendingActionInput) => {
+    clearActionError(actionId);
+    await patchPendingAction(actionId, patch);
+  };
+
+  const handleConfirmAction = async (action: PendingAction) => {
+    clearActionError(action.id);
+    try {
+      const result = await confirmPendingAction(action.id);
+      if (result.createdEntity) {
+        logAudit({
+          category: "TASK",
+          title: "Задача подтверждена и создана",
+          detail: `«${result.createdEntity.title}»`,
+        });
+      }
+      void Promise.all([fetchTasks(), fetchProjects()]);
+    } catch (caught) {
+      setActionErrors((prev) => ({
+        ...prev,
+        [action.id]: caught instanceof Error ? caught.message : "Не удалось подтвердить действие",
+      }));
+    }
+  };
+
+  const handleCancelAction = async (action: PendingAction) => {
+    clearActionError(action.id);
+    try {
+      await cancelPendingAction(action.id);
+      logAudit({
+        category: "TASK",
+        title: "Черновик задачи отменён",
+        detail: action.payload.title ? `«${action.payload.title}»` : "Без названия",
+        outcome: "CANCELLED",
+      });
+    } catch (caught) {
+      setActionErrors((prev) => ({
+        ...prev,
+        [action.id]: caught instanceof Error ? caught.message : "Не удалось отменить действие",
+      }));
+    }
+  };
+
+  const visiblePendingActions = useMemo(
+    () =>
+      pendingActions.filter((item) => {
+        if (dismissedPendingIds.includes(item.id)) return false;
+        return (
+          item.status === "PENDING" ||
+          item.status === "NEEDS_CLARIFICATION" ||
+          item.status === "EXPIRED"
+        );
+      }),
+    [pendingActions, dismissedPendingIds],
+  );
+
+  const activePendingCount = useMemo(
+    () =>
+      visiblePendingActions.filter(
+        (item) =>
+          (item.status === "PENDING" || item.status === "NEEDS_CLARIFICATION") &&
+          Date.parse(item.expiresAt) > Date.now(),
+      ).length,
+    [visiblePendingActions],
+  );
+
   const { processingRuns, finishedRuns } = useMemo(() => {
     if (!isClient) {
-      return { processingRuns: [] as AssistantRunHistoryItem[], finishedRuns: [] as AssistantRunHistoryItem[] };
+      return {
+        processingRuns: [] as AssistantRunHistoryItem[],
+        finishedRuns: [] as AssistantRunHistoryItem[],
+      };
     }
     const processing: AssistantRunHistoryItem[] = [];
     const finished: AssistantRunHistoryItem[] = [];
@@ -302,7 +443,7 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
                   setTextValue(event.target.value);
                   if (textError) setTextError(null);
                 }}
-                placeholder="Вставьте или напишите текст — агент очистит его и вернёт итог"
+                placeholder="Вставьте или напишите текст — агент подготовит задачу на подтверждение"
                 maxLength={MAX_TEXT_LENGTH}
                 rows={5}
                 invalid={Boolean(textError) || textTooLong}
@@ -374,6 +515,73 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
                 </p>
               </div>
             </Card>
+          ))}
+        </section>
+      ) : null}
+
+      {confirmedNotices.length > 0 ? (
+        <section aria-label="Подтверждённые задачи" className="space-y-2">
+          {confirmedNotices.map((notice) => (
+            <Card
+              key={notice.pendingActionId}
+              className="flex items-start gap-3 rounded-[20px] border-success/30 bg-success-soft/50 p-3.5"
+            >
+              <CheckCircle2 className="mt-0.5 size-4.5 shrink-0 text-success" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-semibold text-foreground">Задача создана</p>
+                <p className="mt-0.5 text-[13px] text-foreground text-pretty">«{notice.title}»</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[12px] font-semibold">
+                  <Link href={`/tasks/${notice.taskId}`} className="text-primary hover:underline">
+                    Открыть задачу
+                  </Link>
+                  {notice.projectId ? (
+                    <Link
+                      href={`/projects/${notice.projectId}`}
+                      className="text-primary hover:underline"
+                    >
+                      {notice.projectName ? `Проект: ${notice.projectName}` : "К проекту"}
+                    </Link>
+                  ) : null}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissConfirmedNotice(notice.pendingActionId)}
+                aria-label="Скрыть уведомление"
+                className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-card/80 hover:text-foreground"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </Card>
+          ))}
+        </section>
+      ) : null}
+
+      {visiblePendingActions.length > 0 ? (
+        <section aria-label="Ожидают подтверждения" className="space-y-3">
+          <div className="flex items-center justify-between px-1">
+            <h2 className="font-display text-[16px] font-bold tracking-[-0.01em] text-foreground">
+              Ожидают подтверждения
+            </h2>
+            {activePendingCount > 0 ? (
+              <Chip tone="primary">{activePendingCount}</Chip>
+            ) : null}
+          </div>
+
+          {visiblePendingActions.map((action) => (
+            <PendingActionCard
+              key={action.id}
+              action={action}
+              busy={Boolean(busyPendingIds[action.id])}
+              error={actionErrors[action.id]}
+              onConfirm={() => void handleConfirmAction(action)}
+              onEdit={() => setEditingAction(action)}
+              onCancel={() => void handleCancelAction(action)}
+              onQuickSelectProject={(projectId) =>
+                void handleQuickSelectProject(action.id, projectId)
+              }
+              onDismissExpired={() => dismissExpiredPending(action.id)}
+            />
           ))}
         </section>
       ) : null}
@@ -476,6 +684,14 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
           })}
         </section>
       ) : null}
+
+      <PendingActionEditSheet
+        action={editingAction}
+        projects={projects}
+        open={editingAction !== null}
+        onClose={() => setEditingAction(null)}
+        onSave={handleSaveDraft}
+      />
     </div>
   );
 }

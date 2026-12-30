@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { ActiveProjectForRouting } from "@/entities/project/model/types";
+import {
+  resolveTaskSearchProjectIds,
+  type ActiveProjectForRouting,
+} from "@/entities/project/model/types";
 import type { SimilarActiveTask } from "@/entities/task/model/types";
 import {
   buildCalendar,
   formatCalendarForPrompt,
+  formatProjectsForPrompt,
+  revalidateManualTaskDraft,
   validateTaskDraft,
 } from "@/features/assistant/command-run";
 import type { RouterOutput, TaskCreateLlmOutput } from "@/features/assistant/command-run/model/types";
@@ -12,16 +17,52 @@ const now = new Date("2026-12-30T09:00:00.000Z"); // 12:00 Europe/Moscow
 
 const projects: ActiveProjectForRouting[] = [
   {
+    id: "proj-titul",
+    parentId: null,
+    slug: "olga-titul",
+    name: "Ольга Титул — партнёрские проекты",
+    description: "Партнёрство",
+    profile: "Союз Демография",
+    roleSummary: "Ольга — внешний эксперт",
+    rules: "Договорённости считать предварительными.",
+    priority: "P3",
+    lifecycle: "EXPLORATORY",
+  },
+  {
     id: "proj-impact",
-    name: "Impact комитет",
+    parentId: null,
+    slug: "strateco-impact",
+    name: "STRATECO и импакт-компании",
     description: "Комитет",
     profile: "Премия ПЕРВЫЙ, Ассамблея народов мира",
+    roleSummary: "Ольга — председатель комитета и внешний партнёр STRATECO",
+    rules: "Разделять комитет и коммерческий STRATECO.",
+    priority: "P2",
+    lifecycle: "PLANNED",
+  },
+  {
+    id: "sub-premiya",
+    parentId: "proj-impact",
+    slug: null,
+    name: "Премия «ПЕРВЫЙ»",
+    description: "Премия созидательных компаний",
+    profile: "Номинации, лауреаты, церемония",
+    roleSummary: null,
+    rules: null,
+    priority: "P2",
+    lifecycle: "TEMPORARY",
   },
   {
     id: "proj-repair",
+    parentId: null,
+    slug: "repair",
     name: "Ремонт",
     description: "Квартира",
     profile: "Подрядчики, материалы, смета",
+    roleSummary: "Ольга — заказчик",
+    rules: "Не объединять с Дом и семья.",
+    priority: "P1",
+    lifecycle: "TEMPORARY",
   },
 ];
 
@@ -41,6 +82,9 @@ function makeDraft(overrides?: Partial<TaskCreateLlmOutput>): TaskCreateLlmOutpu
   return {
     title: "Подготовить список номинаций премии ПЕРВЫЙ",
     description: "Согласовать с экспертным советом",
+    owner: null,
+    assignee: null,
+    nextStep: null,
     dueDate: "2027-01-05",
     dueTime: "15:30",
     dateApproximate: false,
@@ -78,11 +122,50 @@ describe("buildCalendar", () => {
   });
 });
 
+describe("project routing tree helpers", () => {
+  it("formats a 2-level hierarchy sorted P1 -> P2 -> P3 with role, rules, profile, and subprojects", () => {
+    const rendered = formatProjectsForPrompt(projects);
+
+    expect(rendered).toContain("Активные проекты (2 уровня: корневые проекты и их подпроекты):");
+    const repairIndex = rendered.indexOf("name: Ремонт | priority: P1 (временный)");
+    const stratecoIndex = rendered.indexOf("name: STRATECO и импакт-компании | priority: P2 (плановый)");
+    const titulIndex = rendered.indexOf("name: Ольга Титул — партнёрские проекты | priority: P3 (условный)");
+
+    expect(repairIndex).toBeGreaterThan(-1);
+    expect(stratecoIndex).toBeGreaterThan(repairIndex);
+    expect(titulIndex).toBeGreaterThan(stratecoIndex);
+    expect(rendered).toContain("role: Ольга — председатель комитета");
+    expect(rendered).toContain("rules: Разделять комитет и коммерческий STRATECO.");
+    expect(rendered).toContain("Подпроекты:\n    - id: sub-premiya | name: Премия «ПЕРВЫЙ»");
+  });
+
+  it("expands root to [root, ...children] and subproject to [sub, root] in resolveTaskSearchProjectIds", () => {
+    expect(resolveTaskSearchProjectIds("proj-impact", projects)).toEqual([
+      "proj-impact",
+      "sub-premiya",
+    ]);
+    expect(resolveTaskSearchProjectIds("sub-premiya", projects)).toEqual([
+      "sub-premiya",
+      "proj-impact",
+    ]);
+    expect(
+      resolveTaskSearchProjectIds(null, projects, ["sub-premiya", "proj-repair"]),
+    ).toEqual(["sub-premiya", "proj-impact", "proj-repair"]);
+  });
+});
+
 describe("validateTaskDraft", () => {
-  it("returns PENDING with exact date/time and +12h expiresAt when all required fields are valid", () => {
+  it("returns PENDING with exact date/time, parent metadata, and +12h expiresAt when all required fields are valid", () => {
     const proposal = validateTaskDraft({
-      draft: makeDraft(),
-      router: makeRouter(),
+      draft: makeDraft({
+        owner: "Разумов",
+        assignee: "юрист",
+        nextStep: "Отправить устав на проверку",
+      }),
+      router: makeRouter({
+        projectId: "sub-premiya",
+        projectCandidates: [{ projectId: "sub-premiya", confidence: "high", reason: "Премия" }],
+      }),
       projects,
       similarTasks: [],
       now,
@@ -94,8 +177,13 @@ describe("validateTaskDraft", () => {
     expect(proposal.payload).toEqual({
       title: "Подготовить список номинаций премии ПЕРВЫЙ",
       description: "Согласовать с экспертным советом",
-      projectId: "proj-impact",
-      projectName: "Impact комитет",
+      projectId: "sub-premiya",
+      projectName: "Премия «ПЕРВЫЙ»",
+      parentProjectId: "proj-impact",
+      parentProjectName: "STRATECO и импакт-компании",
+      owner: "Разумов",
+      assignee: "юрист",
+      nextStep: "Отправить устав на проверку",
       dueDate: "2027-01-05",
       dueTime: "15:30",
       dateApproximate: false,
@@ -103,8 +191,32 @@ describe("validateTaskDraft", () => {
       missingFields: [],
       warnings: [],
     });
+    expect(proposal.assistantSummary).toContain("STRATECO и импакт-компании / Премия «ПЕРВЫЙ»");
+    expect(proposal.assistantSummary).toContain("исполнитель: юрист");
     expect(proposal.candidates).toEqual([]);
     expect(proposal.expiresAt.getTime() - now.getTime()).toBe(12 * 60 * 60 * 1000);
+  });
+
+  it("does not put draft into NEEDS_CLARIFICATION when optional owner/assignee/nextStep are null and deduplicates nextStep === title", () => {
+    const proposal = validateTaskDraft({
+      draft: makeDraft({
+        owner: "  ",
+        assignee: null,
+        nextStep: "Подготовить список номинаций премии ПЕРВЫЙ",
+      }),
+      router: makeRouter(),
+      projects,
+      similarTasks: [],
+      now,
+    });
+
+    expect(proposal.status).toBe("PENDING");
+    expect(proposal.payload.owner).toBeNull();
+    expect(proposal.payload.assignee).toBeNull();
+    expect(proposal.payload.nextStep).toBeNull();
+    expect(proposal.payload.parentProjectId).toBeNull();
+    expect(proposal.payload.parentProjectName).toBeNull();
+    expect(proposal.payload.missingFields).toEqual([]);
   });
 
   it("preserves approximate date without synthesizing time", () => {
@@ -169,7 +281,7 @@ describe("validateTaskDraft", () => {
       router: makeRouter({
         projectId: "non-existent-id",
         projectCandidates: [
-          { projectId: "proj-impact", confidence: "medium", reason: "Возможный проект 1" },
+          { projectId: "sub-premiya", confidence: "medium", reason: "Возможный подпроект" },
           { projectId: "proj-repair", confidence: "low", reason: "Возможный проект 2" },
         ],
       }),
@@ -186,10 +298,10 @@ describe("validateTaskDraft", () => {
     expect(proposal.candidates).toEqual([
       {
         kind: "project",
-        projectId: "proj-impact",
-        name: "Impact комитет",
+        projectId: "sub-premiya",
+        name: "STRATECO и импакт-компании / Премия «ПЕРВЫЙ»",
         confidence: "medium",
-        reason: "Возможный проект 1",
+        reason: "Возможный подпроект",
       },
       {
         kind: "project",
@@ -202,12 +314,44 @@ describe("validateTaskDraft", () => {
     expect(proposal.clarificationQuestion).toBeTruthy();
   });
 
+  it("revalidates manual draft patches and transitions NEEDS_CLARIFICATION -> PENDING", () => {
+    const initial = validateTaskDraft({
+      draft: makeDraft({ dueDate: null }),
+      router: makeRouter({ projectId: null }),
+      projects,
+      similarTasks: [],
+      now,
+    });
+    expect(initial.status).toBe("NEEDS_CLARIFICATION");
+
+    const updated = revalidateManualTaskDraft({
+      currentPayload: initial.payload,
+      patch: {
+        projectId: "sub-premiya",
+        dueDate: "2027-01-05",
+        assignee: "прораб",
+        owner: null,
+      },
+      projects,
+      currentCandidates: initial.candidates,
+    });
+
+    expect(updated.status).toBe("PENDING");
+    expect(updated.clarificationQuestion).toBeNull();
+    expect(updated.payload.projectId).toBe("sub-premiya");
+    expect(updated.payload.parentProjectId).toBe("proj-impact");
+    expect(updated.payload.parentProjectName).toBe("STRATECO и импакт-компании");
+    expect(updated.payload.assignee).toBe("прораб");
+    expect(updated.payload.missingFields).toEqual([]);
+  });
+
   it("adds non-blocking duplicate warnings and prioritizes sameOrNearDate within ±2 days (max 3)", () => {
     const similarTasks: SimilarActiveTask[] = [
       {
         id: "task-far-high",
         projectId: "proj-impact",
         title: "Номинации премии ПЕРВЫЙ (далёкая дата)",
+        assignee: null,
         dueDate: "2027-01-20",
         dueTime: null,
         status: "IN_PROGRESS",
@@ -217,6 +361,7 @@ describe("validateTaskDraft", () => {
         id: "task-near",
         projectId: "proj-impact",
         title: "Список номинаций премии ПЕРВЫЙ",
+        assignee: null,
         dueDate: "2027-01-06",
         dueTime: null,
         status: "IN_PROGRESS",
@@ -226,6 +371,7 @@ describe("validateTaskDraft", () => {
         id: "task-same",
         projectId: "proj-impact",
         title: "Проверить номинации премии",
+        assignee: "эксперт",
         dueDate: "2027-01-05",
         dueTime: null,
         status: "IN_PROGRESS",
@@ -235,6 +381,7 @@ describe("validateTaskDraft", () => {
         id: "task-fourth",
         projectId: "proj-impact",
         title: "Ещё одна похожая задача",
+        assignee: null,
         dueDate: "2027-01-25",
         dueTime: null,
         status: "IN_PROGRESS",
@@ -244,6 +391,7 @@ describe("validateTaskDraft", () => {
         id: "task-low-score",
         projectId: "proj-impact",
         title: "Слабое совпадение",
+        assignee: null,
         dueDate: "2027-01-05",
         dueTime: null,
         status: "IN_PROGRESS",

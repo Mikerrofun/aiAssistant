@@ -45,6 +45,12 @@ export function parseValidTime(value: string | null | undefined): string | null 
   return TIME_HM_RE.test(trimmed) ? trimmed : null;
 }
 
+function normalizeOptionalString(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 function daysBetweenIsoDates(left: string, right: string): number | null {
   const validLeft = parseValidIsoDate(left);
   const validRight = parseValidIsoDate(right);
@@ -55,7 +61,9 @@ function daysBetweenIsoDates(left: string, right: string): number | null {
   return Math.round(Math.abs(leftMs - rightMs) / (24 * 60 * 60 * 1000));
 }
 
-function buildFallbackClarificationQuestion(missingFields: readonly TaskMissingField[]): string {
+export function buildFallbackClarificationQuestion(
+  missingFields: readonly TaskMissingField[],
+): string {
   const labels: Record<TaskMissingField, string> = {
     title: "название задачи",
     projectId: "проект",
@@ -76,10 +84,18 @@ function buildAssistantSummary(input: {
 }): string {
   const titlePart = input.payload.title ? `«${input.payload.title}»` : "без названия";
   const details: string[] = [];
-  if (input.payload.projectName) details.push(`проект: ${input.payload.projectName}`);
+  if (input.payload.projectName) {
+    const projectLabel = input.payload.parentProjectName
+      ? `${input.payload.parentProjectName} / ${input.payload.projectName}`
+      : input.payload.projectName;
+    details.push(`проект: ${projectLabel}`);
+  }
   if (input.payload.dueDate) {
     const timeSuffix = input.payload.dueTime ? ` в ${input.payload.dueTime}` : "";
     details.push(`срок: ${input.payload.dueDate}${timeSuffix}`);
+  }
+  if (input.payload.assignee) {
+    details.push(`исполнитель: ${input.payload.assignee}`);
   }
   const meta = details.length > 0 ? ` (${details.join(", ")})` : "";
 
@@ -100,15 +116,25 @@ export type ValidateTaskDraftInput = {
 export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposal {
   const projectsById = new Map(input.projects.map((project) => [project.id, project]));
 
-  const title = input.draft.title?.trim() || null;
-  const rawDescription = input.draft.description?.trim() || null;
+  const title = normalizeOptionalString(input.draft.title);
+  const rawDescription = normalizeOptionalString(input.draft.description);
   const description = rawDescription && rawDescription !== title ? rawDescription : null;
+
+  const owner = normalizeOptionalString(input.draft.owner);
+  const assignee = normalizeOptionalString(input.draft.assignee);
+  const rawNextStep = normalizeOptionalString(input.draft.nextStep);
+  const nextStep = rawNextStep && rawNextStep !== title ? rawNextStep : null;
 
   const matchedProject = input.router.projectId
     ? (projectsById.get(input.router.projectId) ?? null)
     : null;
   const projectId = matchedProject?.id ?? null;
   const projectName = matchedProject?.name ?? null;
+  const parentProject = matchedProject?.parentId
+    ? (projectsById.get(matchedProject.parentId) ?? null)
+    : null;
+  const parentProjectId = parentProject?.id ?? null;
+  const parentProjectName = parentProject?.name ?? null;
 
   const dueDate = parseValidIsoDate(input.draft.dueDate);
   // Time is never synthesized by default, and a standalone time without a valid
@@ -124,6 +150,7 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
 
   // Missing title, project, or date puts the draft into NEEDS_CLARIFICATION so
   // the user sees what needs to be filled before confirming.
+  // Optional fields (owner, assignee, nextStep) never block confirmation.
   const status: "PENDING" | "NEEDS_CLARIFICATION" =
     missingFields.length > 0 ? "NEEDS_CLARIFICATION" : "PENDING";
 
@@ -147,19 +174,21 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
     })
     .slice(0, DUPLICATE_WARNING_MAX);
 
-  const warnings: TaskDuplicateWarning[] = scoredSimilar.map(({ task, taskDueDate, sameOrNearDate }) => {
-    const dateNote = taskDueDate ? ` (срок ${taskDueDate})` : "";
-    return {
-      code: "similar_task_found",
-      message: sameOrNearDate
-        ? `Похожая активная задача на близкую дату: «${task.title}»${dateNote}`
-        : `Найдена похожая активная задача: «${task.title}»${dateNote}`,
-      taskId: task.id,
-      taskTitle: task.title,
-      taskDueDate,
-      sameOrNearDate,
-    };
-  });
+  const warnings: TaskDuplicateWarning[] = scoredSimilar.map(
+    ({ task, taskDueDate, sameOrNearDate }) => {
+      const dateNote = taskDueDate ? ` (срок ${taskDueDate})` : "";
+      return {
+        code: "similar_task_found",
+        message: sameOrNearDate
+          ? `Похожая активная задача на близкую дату: «${task.title}»${dateNote}`
+          : `Найдена похожая активная задача: «${task.title}»${dateNote}`,
+        taskId: task.id,
+        taskTitle: task.title,
+        taskDueDate,
+        sameOrNearDate,
+      };
+    },
+  );
 
   const candidates: PendingActionCandidate[] = [];
   const shouldExposeProjectCandidates = !projectId || input.router.projectCandidates.length > 1;
@@ -167,10 +196,11 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
     for (const candidate of input.router.projectCandidates) {
       const project = projectsById.get(candidate.projectId);
       if (!project) continue;
+      const candidateParent = project.parentId ? (projectsById.get(project.parentId) ?? null) : null;
       candidates.push({
         kind: "project",
         projectId: project.id,
-        name: project.name,
+        name: candidateParent ? `${candidateParent.name} / ${project.name}` : project.name,
         confidence: candidate.confidence,
         reason: candidate.reason,
       });
@@ -194,6 +224,11 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
     description,
     projectId,
     projectName,
+    parentProjectId,
+    parentProjectName,
+    owner,
+    assignee,
+    nextStep,
     dueDate,
     dueTime,
     dateApproximate,
@@ -204,7 +239,8 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
 
   const clarificationQuestion =
     status === "NEEDS_CLARIFICATION"
-      ? (input.draft.clarificationQuestion?.trim() || buildFallbackClarificationQuestion(missingFields))
+      ? (input.draft.clarificationQuestion?.trim() ||
+          buildFallbackClarificationQuestion(missingFields))
       : null;
 
   return {
@@ -215,5 +251,127 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
     clarificationQuestion,
     expiresAt: new Date(input.now.getTime() + PENDING_ACTION_TTL_MS),
     assistantSummary: buildAssistantSummary({ status, payload, clarificationQuestion }),
+  };
+}
+
+export type RevalidateManualTaskDraftInput = {
+  currentPayload: TaskCreatePayload;
+  patch: Partial<{
+    title: string | null;
+    description: string | null;
+    projectId: string | null;
+    owner: string | null;
+    assignee: string | null;
+    nextStep: string | null;
+    dueDate: string | null;
+    dueTime: string | null;
+    dateApproximate: boolean;
+    priority: "NORMAL" | "URGENT";
+  }>;
+  projects: readonly ActiveProjectForRouting[];
+  currentCandidates: readonly PendingActionCandidate[];
+};
+
+export function revalidateManualTaskDraft(input: RevalidateManualTaskDraftInput): {
+  payload: TaskCreatePayload;
+  status: "PENDING" | "NEEDS_CLARIFICATION";
+  clarificationQuestion: string | null;
+  candidates: PendingActionCandidate[];
+} {
+  const projectsById = new Map(input.projects.map((project) => [project.id, project]));
+
+  const title =
+    input.patch.title !== undefined
+      ? normalizeOptionalString(input.patch.title)
+      : normalizeOptionalString(input.currentPayload.title);
+
+  const rawDescription =
+    input.patch.description !== undefined
+      ? normalizeOptionalString(input.patch.description)
+      : normalizeOptionalString(input.currentPayload.description);
+  const description = rawDescription && rawDescription !== title ? rawDescription : null;
+
+  const owner =
+    input.patch.owner !== undefined
+      ? normalizeOptionalString(input.patch.owner)
+      : normalizeOptionalString(input.currentPayload.owner);
+
+  const assignee =
+    input.patch.assignee !== undefined
+      ? normalizeOptionalString(input.patch.assignee)
+      : normalizeOptionalString(input.currentPayload.assignee);
+
+  const rawNextStep =
+    input.patch.nextStep !== undefined
+      ? normalizeOptionalString(input.patch.nextStep)
+      : normalizeOptionalString(input.currentPayload.nextStep);
+  const nextStep = rawNextStep && rawNextStep !== title ? rawNextStep : null;
+
+  const requestedProjectId =
+    input.patch.projectId !== undefined ? input.patch.projectId : input.currentPayload.projectId;
+  const matchedProject = requestedProjectId ? (projectsById.get(requestedProjectId) ?? null) : null;
+  const projectId = matchedProject?.id ?? null;
+  const projectName = matchedProject?.name ?? null;
+  const parentProject = matchedProject?.parentId
+    ? (projectsById.get(matchedProject.parentId) ?? null)
+    : null;
+  const parentProjectId = parentProject?.id ?? null;
+  const parentProjectName = parentProject?.name ?? null;
+
+  const rawDueDate =
+    input.patch.dueDate !== undefined ? input.patch.dueDate : input.currentPayload.dueDate;
+  const dueDate = parseValidIsoDate(rawDueDate);
+
+  const rawDueTime =
+    input.patch.dueTime !== undefined ? input.patch.dueTime : input.currentPayload.dueTime;
+  const dueTime = dueDate ? parseValidTime(rawDueTime) : null;
+
+  const rawDateApprox =
+    input.patch.dateApproximate !== undefined
+      ? input.patch.dateApproximate
+      : input.currentPayload.dateApproximate;
+  const dateApproximate = dueDate ? rawDateApprox === true : false;
+
+  const priority =
+    (input.patch.priority ?? input.currentPayload.priority) === "URGENT" ? "URGENT" : "NORMAL";
+
+  const missingFields: TaskMissingField[] = [];
+  if (!title) missingFields.push("title");
+  if (!projectId) missingFields.push("projectId");
+  if (!dueDate) missingFields.push("dueDate");
+
+  const status: "PENDING" | "NEEDS_CLARIFICATION" =
+    missingFields.length > 0 ? "NEEDS_CLARIFICATION" : "PENDING";
+
+  const clarificationQuestion =
+    status === "NEEDS_CLARIFICATION" ? buildFallbackClarificationQuestion(missingFields) : null;
+
+  const candidates = projectId
+    ? input.currentCandidates.filter((candidate) => candidate.kind !== "project")
+    : [...input.currentCandidates];
+
+  const payload: TaskCreatePayload = {
+    title,
+    description,
+    projectId,
+    projectName,
+    parentProjectId,
+    parentProjectName,
+    owner,
+    assignee,
+    nextStep,
+    dueDate,
+    dueTime,
+    dateApproximate,
+    priority,
+    missingFields,
+    warnings: input.currentPayload.warnings ?? [],
+  };
+
+  return {
+    payload,
+    status,
+    clarificationQuestion,
+    candidates,
   };
 }

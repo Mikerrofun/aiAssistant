@@ -1,4 +1,7 @@
-import type { ActiveProjectForRouting } from "@/entities/project/model/types";
+import {
+  resolveTaskSearchProjectIds,
+  type ActiveProjectForRouting,
+} from "@/entities/project/model/types";
 import type { SimilarActiveTask } from "@/entities/task/model/types";
 import type { ChatMessage } from "@/features/assistant/voice-input/validation-run/llm-run/types";
 import { CommandPipelineError } from "@/shared/lib/errors";
@@ -24,7 +27,30 @@ function formatProjectSection(
   if (router.projectId) {
     const selected = byId.get(router.projectId);
     if (selected) {
-      return `Выбранный проект: ${selected.name} (${selected.id})`;
+      const parent = selected.parentId ? (byId.get(selected.parentId) ?? null) : null;
+      const lines: string[] = [];
+
+      if (parent) {
+        lines.push(`Выбранный подпроект: ${parent.name} / ${selected.name} (${selected.id})`);
+        lines.push(`Родительский проект: ${parent.name} (${parent.id})`);
+      } else {
+        lines.push(`Выбранный проект: ${selected.name} (${selected.id})`);
+      }
+
+      const roleSummary = selected.roleSummary?.trim() || parent?.roleSummary?.trim() || null;
+      const rules = [parent?.rules?.trim(), selected.rules?.trim()]
+        .filter((value): value is string => Boolean(value))
+        .filter((value, index, arr) => arr.indexOf(value) === index)
+        .join(" ");
+
+      if (roleSummary) {
+        lines.push(`Роль и участники контура: ${roleSummary}`);
+      }
+      if (rules) {
+        lines.push(`Правила контура: ${rules}`);
+      }
+
+      return lines.join("\n");
     }
   }
 
@@ -32,7 +58,9 @@ function formatProjectSection(
     .map((candidate) => {
       const project = byId.get(candidate.projectId);
       if (!project) return null;
-      return `- ${project.name} (${project.id}, уверенность: ${candidate.confidence}${candidate.reason ? `, причина: ${candidate.reason}` : ""})`;
+      const parent = project.parentId ? (byId.get(project.parentId) ?? null) : null;
+      const displayName = parent ? `${parent.name} / ${project.name}` : project.name;
+      return `- ${displayName} (${project.id}, уверенность: ${candidate.confidence}${candidate.reason ? `, причина: ${candidate.reason}` : ""})`;
     })
     .filter((line): line is string => line !== null);
 
@@ -50,7 +78,8 @@ function formatSimilarTasksSection(similarTasks: readonly SimilarActiveTask[]): 
 
   const lines = similarTasks.map((task) => {
     const dateInfo = task.dueDate ? `, срок: ${task.dueDate}${task.dueTime ? ` ${task.dueTime}` : ""}` : "";
-    return `- «${task.title}» (id: ${task.id}${dateInfo})`;
+    const assigneeInfo = task.assignee ? `, исполнитель: ${task.assignee}` : "";
+    return `- «${task.title}» (id: ${task.id}${dateInfo}${assigneeInfo})`;
   });
 
   return `Похожие активные задачи (для предотвращения дублей):\n${lines.join("\n")}`;
@@ -86,13 +115,16 @@ export const taskCreateHandler: ActionHandler<SimilarActiveTask[], TaskCreateLlm
     if (!query) return [];
 
     const candidateProjectIds = context.router.projectCandidates.map((item) => item.projectId);
+    const projectIds = resolveTaskSearchProjectIds(
+      context.router.projectId,
+      context.projects,
+      candidateProjectIds,
+    );
+
     try {
       return await context.deps.tasks.findSimilarActiveTasks({
         query,
-        projectId: context.router.projectId,
-        projectIds: !context.router.projectId && candidateProjectIds.length > 0
-          ? candidateProjectIds
-          : undefined,
+        projectIds: projectIds.length > 0 ? projectIds : undefined,
         limit: SIMILAR_TASKS_LIMIT,
       });
     } catch (error) {
@@ -105,16 +137,21 @@ export const taskCreateHandler: ActionHandler<SimilarActiveTask[], TaskCreateLlm
   },
 
   async propose(context, similarTasks) {
-    const prompt =
+    const [basePrompt, prompt] = await Promise.all([
+      context.prefetchedHandlersBasePrompt !== undefined
+        ? Promise.resolve(context.prefetchedHandlersBasePrompt)
+        : context.deps.prompts.getByName(COMMAND_PROMPT_NAMES.handlersBase),
       context.prefetchedTaskCreatePrompt !== undefined
-        ? context.prefetchedTaskCreatePrompt
-        : await context.deps.prompts.getByName(COMMAND_PROMPT_NAMES.taskCreate);
+        ? Promise.resolve(context.prefetchedTaskCreatePrompt)
+        : context.deps.prompts.getByName(COMMAND_PROMPT_NAMES.taskCreate),
+    ]);
     if (!prompt) {
       throw new CommandPipelineError("prompt_not_configured");
     }
 
+    const systemPrompt = basePrompt ? `${basePrompt.text}\n\n${prompt.text}` : prompt.text;
     const messages: ChatMessage[] = [
-      { role: "system", content: prompt.text },
+      { role: "system", content: systemPrompt },
       { role: "user", content: buildTaskCreateUserMessage(context, similarTasks) },
     ];
 

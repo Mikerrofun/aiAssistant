@@ -35,5 +35,6 @@ export type AssistantRunHistoryItem = {
   status: RunStatus;
   text: string | null;
   error: string | null;
+  pendingActionId?: string | null;
   createdAt: Date;
 };

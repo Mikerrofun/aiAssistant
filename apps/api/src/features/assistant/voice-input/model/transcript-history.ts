@@ -1,5 +1,7 @@
 import { assistantRunsRepository } from "@/entities/assistant-run/api/assistant-runs.repository";
 import type { AssistantRunHistoryItem } from "@/entities/assistant-run/model/types";
+import { pendingActionsRepository } from "@/entities/pending-action/api/pending-actions.repository";
+import { getDb } from "@/shared/db/client";
 import { AppError } from "@/shared/lib/errors";
 import { getMainAssistantOrThrow } from "@/features/assistant/assistant-run/model/process-run";
 import type { AcceptedRun } from "./types";
@@ -55,5 +57,14 @@ export async function getRunHistoryById(id: string): Promise<AssistantRunHistory
   if (!run) {
     throw new AppError("run_not_found", 404, "Запуск не найден");
   }
-  return run;
+  let pendingActionId: string | null = null;
+  if (run.status === "DONE") {
+    try {
+      const pending = await pendingActionsRepository.findByRunId(getDb(), run.id);
+      pendingActionId = pending?.id ?? null;
+    } catch {
+      pendingActionId = null;
+    }
+  }
+  return { ...run, pendingActionId };
 }

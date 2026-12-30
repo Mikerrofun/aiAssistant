@@ -15,6 +15,10 @@ export type ValidationRunDeps = {
   callModel: LlmCallModel;
 };
 
+export type ValidationRunOptions = {
+  skipLlmForShortCleanText?: boolean;
+};
+
 export type FinalizationResult = {
   outcome: "ok" | "empty_text";
   textBefore: string;

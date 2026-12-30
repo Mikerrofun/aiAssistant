@@ -50,7 +50,9 @@ export async function runVoiceRun(input: VoiceRunInput): Promise<VoiceRunResult>
     throw new VoiceRunError("empty_transcript", rawText);
   }
 
-  const validationRun = await runValidationRun(rawText, input.deps);
+  const validationRun = await runValidationRun(rawText, input.deps, {
+    skipLlmForShortCleanText: input.source === "text",
+  });
 
   return {
     outcome: validationRun.outcome,

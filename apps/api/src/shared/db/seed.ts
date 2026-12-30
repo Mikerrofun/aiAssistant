@@ -13,6 +13,7 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   { name: "task.cancel", description: "Отменить задачу" },
   { name: "task.delete", description: "Убрать задачу из активной видимости" },
   { name: "project.create", description: "Создать проект" },
+  { name: "project.create_subproject", description: "Создать подпроект (уровень 2) внутри корневого проекта" },
   { name: "project.add_information", description: "Добавить заметку, решение, договорённость или материал" },
   { name: "project.update_information", description: "Обновить существующую запись проекта" },
   { name: "project.search", description: "Найти информацию в проекте" },
@@ -38,6 +39,10 @@ export const VOICE_VALIDATION_PROMPT_PATH = resolve(
 export const ASSISTANT_ROUTER_PROMPT_PATH = resolve(
   here,
   "../../../../../docs/Prompt/AssistantRouter.md",
+);
+export const AGENT_HANDLERS_BASE_PROMPT_PATH = resolve(
+  here,
+  "../../../../../docs/Prompt/AgentHandlersBase.md",
 );
 export const AGENT_TASK_CREATE_PROMPT_PATH = resolve(
   here,
@@ -69,6 +74,13 @@ export function loadVoiceValidationPrompt(
 
 export function loadAssistantRouterPrompt(
   filePath: string = ASSISTANT_ROUTER_PROMPT_PATH,
+): string {
+  const markdown = readFileSync(filePath, "utf-8");
+  return extractPromptFromMarkdown(markdown, filePath);
+}
+
+export function loadAgentHandlersBasePrompt(
+  filePath: string = AGENT_HANDLERS_BASE_PROMPT_PATH,
 ): string {
   const markdown = readFileSync(filePath, "utf-8");
   return extractPromptFromMarkdown(markdown, filePath);
@@ -182,6 +194,7 @@ export async function seedDatabase(): Promise<void> {
   const managedPrompts = [
     { name: "voice_validation", text: loadVoiceValidationPrompt() },
     { name: "assistant_router", text: loadAssistantRouterPrompt() },
+    { name: "agent_handlers_base", text: loadAgentHandlersBasePrompt() },
     { name: "agent_task_create", text: loadAgentTaskCreatePrompt() },
   ];
 

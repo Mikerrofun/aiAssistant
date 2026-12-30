@@ -23,7 +23,13 @@ import { runRouter } from "./router";
 
 export { buildCalendar, formatCalendarForPrompt } from "./lib/calendar";
 export { extractJsonObject } from "./lib/json-extract";
-export { validateTaskDraft, parseValidIsoDate, parseValidTime } from "./handlers/task-create/validate-draft";
+export { formatProjectsForPrompt, formatRecentContextForPrompt } from "./lib/format-context";
+export {
+  validateTaskDraft,
+  revalidateManualTaskDraft,
+  parseValidIsoDate,
+  parseValidTime,
+} from "./handlers/task-create/validate-draft";
 export * from "./model/config";
 export * from "./model/schemas";
 export * from "./model/types";
@@ -44,20 +50,22 @@ export async function prefetchCommandRunData(
   deps: CommandRunDeps = defaultCommandRunDeps(),
 ): Promise<CommandRunPrefetchedData> {
   const now = input.now ?? new Date();
-  const [projects, recentContext, routerPrompt, taskCreatePrompt] = await Promise.all([
-    deps.projects.listActiveForRouting(),
-    input.contextTtlMinutes > 0
-      ? deps.context.listRecentInContext(input.assistantId, {
-          ttlMinutes: input.contextTtlMinutes,
-          limit: CONTEXT_WINDOW_LIMIT,
-          now,
-        })
-      : Promise.resolve([]),
-    deps.prompts.getByName(COMMAND_PROMPT_NAMES.router),
-    deps.prompts.getByName(COMMAND_PROMPT_NAMES.taskCreate),
-  ]);
+  const [projects, recentContext, routerPrompt, handlersBasePrompt, taskCreatePrompt] =
+    await Promise.all([
+      deps.projects.listActiveForRouting(),
+      input.contextTtlMinutes > 0
+        ? deps.context.listRecentInContext(input.assistantId, {
+            ttlMinutes: input.contextTtlMinutes,
+            limit: CONTEXT_WINDOW_LIMIT,
+            now,
+          })
+        : Promise.resolve([]),
+      deps.prompts.getByName(COMMAND_PROMPT_NAMES.router),
+      deps.prompts.getByName(COMMAND_PROMPT_NAMES.handlersBase),
+      deps.prompts.getByName(COMMAND_PROMPT_NAMES.taskCreate),
+    ]);
 
-  return { projects, recentContext, routerPrompt, taskCreatePrompt };
+  return { projects, recentContext, routerPrompt, handlersBasePrompt, taskCreatePrompt };
 }
 
 export async function runCommandRun(
@@ -120,6 +128,7 @@ export async function runCommandRun(
     deps,
     costs,
     onStageChange: input.onStageChange,
+    prefetchedHandlersBasePrompt: prefetched?.handlersBasePrompt,
     prefetchedTaskCreatePrompt: prefetched?.taskCreatePrompt,
   };
 

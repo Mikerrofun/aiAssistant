@@ -44,6 +44,9 @@ export const routerOutputSchema = z.object({
 export const taskCreateLlmOutputSchema = z.object({
   title: nullableTrimmedString,
   description: nullableTrimmedString,
+  owner: nullableTrimmedString,
+  assignee: nullableTrimmedString,
+  nextStep: nullableTrimmedString,
   dueDate: nullableTrimmedString,
   dueTime: nullableTrimmedString,
   dateApproximate: z

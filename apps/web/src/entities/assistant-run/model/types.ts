@@ -9,6 +9,7 @@ export interface AssistantRunHistoryItem {
   status: AssistantRunStatus;
   text: string | null;
   error: string | null;
+  pendingActionId?: string | null;
   createdAt: string;
 }
 

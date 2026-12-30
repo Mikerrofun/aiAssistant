@@ -3,6 +3,7 @@ import {
   computeNextPromptVersion,
   extractPromptFromMarkdown,
   formatPromptUpsertLog,
+  loadAgentHandlersBasePrompt,
   loadAgentTaskCreatePrompt,
   loadAssistantRouterPrompt,
   loadVoiceValidationPrompt,
@@ -39,10 +40,14 @@ describe("prompt seed helpers", () => {
     expect(prompt).toContain('"edits"');
   });
 
-  it("loads AssistantRouter.md and AgentTaskCreate.md prompts", () => {
+  it("loads AssistantRouter.md, AgentHandlersBase.md, and AgentTaskCreate.md prompts", () => {
     const routerPrompt = loadAssistantRouterPrompt();
     expect(routerPrompt).toContain('"task.create"');
     expect(routerPrompt).toContain('"projectCandidates"');
+
+    const basePrompt = loadAgentHandlersBasePrompt();
+    expect(basePrompt).toContain("примерно в 3");
+    expect(basePrompt).toContain("15:00");
 
     const taskCreatePrompt = loadAgentTaskCreatePrompt();
     expect(taskCreatePrompt).toContain('"dueDate"');

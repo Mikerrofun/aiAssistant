@@ -10,15 +10,39 @@ const now = new Date("2026-12-30T09:00:00.000Z");
 const projects: ActiveProjectForRouting[] = [
   {
     id: "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
-    name: "Экстракт",
+    parentId: null,
+    slug: "extract",
+    name: "Бизнес и маркетинговая деятельность / Extract",
     description: "Маркетинговое агентство",
     profile: "Клиенты агентства, ЭДАС, медиаплан, презентации",
+    roleSummary: "Ольга — владелец и ГД",
+    rules: "Не смешивать деньги Extract и личные гонорары.",
+    priority: "P1",
+    lifecycle: "PERMANENT",
+  },
+  {
+    id: "aaaa1111-1111-4111-8111-111111111111",
+    parentId: "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
+    slug: null,
+    name: "ЭДАС",
+    description: "Клиент агентства Extract",
+    profile: "Медиастратегия и медиаплан на 2027 год",
+    roleSummary: null,
+    rules: null,
+    priority: "P1",
+    lifecycle: "TEMPORARY",
   },
   {
     id: "f194a21a-fa6b-476f-88e2-e199ab9301e6",
+    parentId: null,
+    slug: "repair",
     name: "Ремонт",
     description: "Ремонт квартиры",
     profile: "Подрядчики, материалы, смета",
+    roleSummary: "Ольга — заказчик",
+    rules: "Не объединять с Дом и семья.",
+    priority: "P1",
+    lifecycle: "TEMPORARY",
   },
 ];
 
@@ -42,12 +66,12 @@ function makeDeps(overrides?: Partial<CommandRunDeps>): CommandRunDeps {
     callRouterModel: vi.fn(async () => ({
       rawContent: JSON.stringify({
         intent: "task.create",
-        projectId: "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
+        projectId: "aaaa1111-1111-4111-8111-111111111111",
         projectCandidates: [
           {
-            projectId: "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
+            projectId: "aaaa1111-1111-4111-8111-111111111111",
             confidence: "high",
-            reason: "Клиент ЭДАС относится к агентству Экстракт",
+            reason: "Клиент ЭДАС — подпроект агентства Extract",
           },
         ],
         searchKeywords: "медиаплан ЭДАС",
@@ -59,6 +83,9 @@ function makeDeps(overrides?: Partial<CommandRunDeps>): CommandRunDeps {
       rawContent: JSON.stringify({
         title: "Согласовать медиаплан для ЭДАС",
         description: "Проверить бюджет на 2027 год",
+        owner: null,
+        assignee: "аккаунт-менеджер",
+        nextStep: "Отправить файл на ревью",
         dueDate: "2026-12-31",
         dueTime: "14:00",
         dateApproximate: false,
@@ -73,7 +100,7 @@ function makeDeps(overrides?: Partial<CommandRunDeps>): CommandRunDeps {
 }
 
 describe("runCommandRun", () => {
-  it("runs happy path: router → retrieval → proposing observer → taskCreate → proposal & costs", async () => {
+  it("runs happy path with subproject tree-aware retrieval, parent metadata, and assignee", async () => {
     const stageEvents: Array<{ stage: string; costs: Record<string, number | null | undefined> }> = [];
     const deps = makeDeps({
       tasks: {
@@ -82,6 +109,7 @@ describe("runCommandRun", () => {
             id: "existing-task-1",
             projectId: "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
             title: "Отправить медиаплан ЭДАС",
+            assignee: null,
             dueDate: "2026-12-31",
             dueTime: null,
             status: "IN_PROGRESS",
@@ -114,10 +142,13 @@ describe("runCommandRun", () => {
     expect(stageEvents).toEqual([
       { stage: "proposing", costs: { commandRouter: 0.00012 } },
     ]);
+    // Subproject ЭДАС expands search to both ЭДАС and its parent Extract.
     expect(deps.tasks.findSimilarActiveTasks).toHaveBeenCalledWith({
       query: "медиаплан ЭДАС",
-      projectId: "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
-      projectIds: undefined,
+      projectIds: [
+        "aaaa1111-1111-4111-8111-111111111111",
+        "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
+      ],
       limit: 5,
     });
     expect(result.proposal).toMatchObject({
@@ -125,8 +156,13 @@ describe("runCommandRun", () => {
       status: "PENDING",
       payload: {
         title: "Согласовать медиаплан для ЭДАС",
-        projectId: "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
-        projectName: "Экстракт",
+        projectId: "aaaa1111-1111-4111-8111-111111111111",
+        projectName: "ЭДАС",
+        parentProjectId: "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
+        parentProjectName: "Бизнес и маркетинговая деятельность / Extract",
+        owner: null,
+        assignee: "аккаунт-менеджер",
+        nextStep: "Отправить файл на ревью",
         dueDate: "2026-12-31",
         dueTime: "14:00",
         warnings: [
@@ -138,6 +174,10 @@ describe("runCommandRun", () => {
         ],
       },
     });
+    // Ensure parent contour rules were injected into taskCreate user prompt.
+    const taskCreateUserMsg = (deps.callTaskCreateModel as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]?.messages?.[1]?.content;
+    expect(taskCreateUserMsg).toContain("Родительский проект: Бизнес и маркетинговая деятельность / Extract");
+    expect(taskCreateUserMsg).toContain("Не смешивать деньги Extract и личные гонорары.");
   });
 
   it("stops after router on intent=unknown without calling retrieval or taskCreate LLM", async () => {
@@ -290,6 +330,9 @@ describe("runCommandRun", () => {
       rawContent: JSON.stringify({
         title: "Согласовать медиаплан для ЭДАС",
         description: null,
+        owner: null,
+        assignee: null,
+        nextStep: null,
         dueDate: "2026-12-31",
         dueTime: null,
         dateApproximate: false,
@@ -312,6 +355,9 @@ describe("runCommandRun", () => {
 
     expect(callRouterModel).toHaveBeenCalledTimes(1);
     expect(callTaskCreateModel).toHaveBeenCalledTimes(1);
+    const taskCreateSystemMessage = (callTaskCreateModel.mock.calls[0] as any)?.[0]?.messages?.[0]?.content;
+    expect(taskCreateSystemMessage).toContain("system prompt for agent_handlers_base");
+    expect(taskCreateSystemMessage).toContain("system prompt for agent_task_create");
     expect(result.pipelineStats).toEqual({});
     expect(result.proposal?.payload.priority).toBe("URGENT");
   });

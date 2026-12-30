@@ -145,6 +145,31 @@ describe("runVoiceRun", () => {
     ).rejects.toMatchObject({ code: "stt_failed" });
   });
 
+  it("always runs validation LLM for short voice transcripts (never skips voice)", async () => {
+    let llmCalled = false;
+    const result = await runVoiceRun({
+      source: "voice",
+      audio: Buffer.from("audio"),
+      mimeType: "audio/wav",
+      stt: {
+        transcribeAudio: async () => ({
+          ...sttResult,
+          text: "завтракать в 3 купить линолеум",
+        }),
+      },
+      deps: {
+        prompts: { getByName: async () => ({ text: "prompt", fileVersion: "3" }) },
+        callModel: async () => {
+          llmCalled = true;
+          return { rawContent: '{"edits":[{"input":"завтракать","replace":"завтра"}]}' };
+        },
+      },
+    });
+
+    expect(llmCalled).toBe(true);
+    expect(result.textAfter).toBe("завтра в 3 купить линолеум");
+  });
+
   it("skips STT for text input and bypasses validation LLM for clean short text <= 100 chars", async () => {
     let llmCalled = false;
     const result = await runVoiceRun({

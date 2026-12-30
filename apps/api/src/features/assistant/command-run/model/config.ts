@@ -2,6 +2,7 @@ import type { LlmConfigOverrides } from "@/integrations/llm/config";
 
 export const COMMAND_PROMPT_NAMES = {
   router: "assistant_router",
+  handlersBase: "agent_handlers_base",
   taskCreate: "agent_task_create",
 } as const;
 

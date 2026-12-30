@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { Clock } from "lucide-react";
+import { Clock, FolderTree, UserCheck } from "lucide-react";
 import { Checkbox } from "@/shared/ui/checkbox";
 import { Chip } from "@/shared/ui/chip";
 import { cn } from "@/shared/lib/cn";
@@ -10,6 +10,7 @@ import type { Task } from "../model/types";
 export interface TaskItemProps {
   task: Task;
   projectName?: string | null;
+  subprojectName?: string | null;
   context?: "home" | "project" | "summary";
   metaOverride?: string;
   todayKey?: string;
@@ -21,6 +22,7 @@ export interface TaskItemProps {
 export function TaskItem({
   task,
   projectName,
+  subprojectName,
   context = "project",
   metaOverride,
   todayKey,
@@ -31,7 +33,7 @@ export function TaskItem({
   const completed = task.status === "COMPLETED";
   const cancelled = task.status === "CANCELLED";
   const inactive = completed || cancelled;
-  const due = describeDueDate(task.dueDate, todayKey);
+  const due = task.dueDate ? describeDueDate(task.dueDate, todayKey) : null;
   const showUrgent = task.priority === "URGENT" && !inactive;
 
   let metaText = metaOverride ?? "";
@@ -43,11 +45,13 @@ export function TaskItem({
       if (task.dueTime) parts.push(task.dueTime);
       parts.push(projectName ?? "Без проекта");
     } else if (context === "project") {
-      if (due.tone === "overdue" && !inactive) {
+      if (!due || !task.dueDate) {
+        parts.push("Без срока");
+      } else if (due.tone === "overdue" && !inactive) {
         metaDestructive = true;
         parts.push("Просрочено", formatLongDate(task.dueDate));
       } else {
-        parts.push(task.dateApproximate ? `≈ ${due.label}` : due.label);
+        parts.push(task.dateApproximate ? `~ ${due.label}` : due.label);
         if (task.dueTime) parts.push(task.dueTime);
       }
     } else {
@@ -60,6 +64,9 @@ export function TaskItem({
     context === "summary" && task.reminder === "CUSTOM" && task.reminderTime
       ? `Напоминание в ${task.reminderTime}`
       : null;
+
+  const assigneeLabel =
+    task.assignee && task.assignee.trim().toLowerCase() !== "ольга" ? task.assignee.trim() : null;
 
   const body = (
     <div className="flex min-w-0 flex-1 items-start justify-between gap-2.5">
@@ -80,15 +87,30 @@ export function TaskItem({
           )}
         >
           {metaText}
+          {task.dateApproximate && context === "summary" ? " · ~ ориентировочно" : ""}
         </p>
-        {task.dateApproximate && context === "summary" ? (
-          <p className="mt-0.5 text-[12px] text-muted-foreground">Дата приблизительная</p>
-        ) : null}
-        {reminderText ? (
-          <Chip tone="outline" className="mt-2">
-            <Clock className="size-3" aria-hidden="true" />
-            {reminderText}
-          </Chip>
+
+        {subprojectName || assigneeLabel || reminderText ? (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {subprojectName ? (
+              <Chip tone="primary">
+                <FolderTree className="size-3" aria-hidden="true" />
+                {subprojectName}
+              </Chip>
+            ) : null}
+            {assigneeLabel ? (
+              <Chip tone="neutral">
+                <UserCheck className="size-3" aria-hidden="true" />
+                {assigneeLabel}
+              </Chip>
+            ) : null}
+            {reminderText ? (
+              <Chip tone="outline">
+                <Clock className="size-3" aria-hidden="true" />
+                {reminderText}
+              </Chip>
+            ) : null}
+          </div>
         ) : null}
       </div>
       {showUrgent ? (
@@ -119,7 +141,10 @@ export function TaskItem({
         className="mt-0.5"
       />
       {href && !inactive ? (
-        <Link href={href} className="min-w-0 flex-1 outline-none focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-ring/40">
+        <Link
+          href={href}
+          className="min-w-0 flex-1 outline-none focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-ring/40"
+        >
           {body}
         </Link>
       ) : (

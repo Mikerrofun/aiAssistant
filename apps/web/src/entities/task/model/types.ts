@@ -1,3 +1,5 @@
+import type { ProjectPriority } from "@/entities/project/model/types";
+
 export type TaskPriority = "NORMAL" | "URGENT";
 export type TaskStatus = "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
 export type TaskReminder = "NONE" | "DAY_BEFORE" | "ON_DUE_DATE" | "CUSTOM";
@@ -23,14 +25,22 @@ export const TASK_REMINDER_LABELS: Record<TaskReminder, string> = {
 export interface Task {
   id: string;
   title: string;
-  description?: string;
+  description?: string | null;
   projectId: string | null;
-  dueDate: string;
+  projectName?: string | null;
+  projectPriority?: ProjectPriority | null;
+  parentProjectId?: string | null;
+  parentProjectName?: string | null;
+  parentProjectPriority?: ProjectPriority | null;
+  owner?: string | null;
+  assignee?: string | null;
+  nextStep?: string | null;
+  dueDate: string | null;
   dueTime?: string | null;
   dateApproximate?: boolean;
   priority: TaskPriority;
   status: TaskStatus;
-  reminder: TaskReminder;
+  reminder?: TaskReminder;
   reminderTime?: string | null;
   completedAt?: string | null;
   createdAt: string;
@@ -39,13 +49,16 @@ export interface Task {
 
 export interface TaskInput {
   title: string;
-  description?: string;
+  description?: string | null;
   projectId: string;
-  dueDate: string;
+  owner?: string | null;
+  assignee?: string | null;
+  nextStep?: string | null;
+  dueDate: string | null;
   dueTime?: string | null;
   dateApproximate?: boolean;
   priority: TaskPriority;
   status: TaskStatus;
-  reminder: TaskReminder;
+  reminder?: TaskReminder;
   reminderTime?: string | null;
 }

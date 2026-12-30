@@ -1,23 +1,42 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { ChevronRight, Folder, RotateCcw } from "lucide-react";
+import { ChevronRight, Folder, FolderTree, RotateCcw } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
+import { Chip, type ChipTone } from "@/shared/ui/chip";
 import { IconTile } from "@/shared/ui/icon-tile";
-import { tasksCountLabel } from "@/shared/lib/date";
-import type { Project } from "../model/types";
+import { pluralizeRu, tasksCountLabel } from "@/shared/lib/date";
+import {
+  PROJECT_LIFECYCLE_LABELS,
+  type Project,
+  type ProjectPriority,
+} from "../model/types";
+
+const PRIORITY_TONES: Record<ProjectPriority, ChipTone> = {
+  P1: "primary",
+  P2: "neutral",
+  P3: "outline",
+};
+
+function subprojectsCountLabel(count: number): string {
+  return `${count} ${pluralizeRu(count, ["подпроект", "подпроекта", "подпроектов"])}`;
+}
 
 export function ProjectCard({
   project,
   activeTasksCount,
+  subprojectsCount = 0,
   onRestore,
   style,
 }: {
   project: Project;
   activeTasksCount: number;
+  subprojectsCount?: number;
   onRestore?: () => void;
   style?: CSSProperties;
 }) {
+  const showLifecycleBadge = project.lifecycle !== "PERMANENT";
+
   return (
     <Card style={style} className="reveal-item overflow-hidden">
       <Link
@@ -28,10 +47,24 @@ export function ProjectCard({
           <Folder aria-hidden="true" />
         </IconTile>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-semibold leading-snug text-foreground">
-            {project.name}
+          <span className="flex items-center gap-1.5">
+            <span className="truncate text-[15px] font-semibold leading-snug text-foreground">
+              {project.name}
+            </span>
           </span>
-          <span className="mt-0.5 block text-[13px] leading-relaxed text-muted-foreground">
+          <span className="mt-1 flex flex-wrap items-center gap-1.5">
+            <Chip tone={PRIORITY_TONES[project.priority]}>{project.priority}</Chip>
+            {showLifecycleBadge ? (
+              <Chip tone="outline">{PROJECT_LIFECYCLE_LABELS[project.lifecycle]}</Chip>
+            ) : null}
+            {subprojectsCount > 0 ? (
+              <Chip tone="neutral">
+                <FolderTree className="size-3" aria-hidden="true" />
+                {subprojectsCountLabel(subprojectsCount)}
+              </Chip>
+            ) : null}
+          </span>
+          <span className="mt-1 block text-[13px] leading-relaxed text-muted-foreground">
             {project.archived ? "В архиве" : `${tasksCountLabel(activeTasksCount)} в работе`}
           </span>
         </span>

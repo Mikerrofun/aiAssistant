@@ -11,6 +11,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/scripts/migrate.ts",
     "db:seed": "tsx src/scripts/seed.ts",
+    "db:sync-projects": "tsx src/scripts/sync-projects-map.ts",
     "benchmark:voice": "tsx --tsconfig tsconfig.json ../../Data/voice-step/run-benchmark.ts"
   },
   "dependencies": {
