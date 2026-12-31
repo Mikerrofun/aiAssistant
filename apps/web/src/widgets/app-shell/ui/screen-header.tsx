@@ -11,6 +11,9 @@ type TelegramGlobal = Window & {
   Telegram?: { WebApp?: { close?: () => void } };
 };
 
+const headerButtonClass =
+  "border border-border/70 bg-card/85 text-foreground shadow-[0_4px_12px_-8px_rgba(8,18,38,0.45)] backdrop-blur hover:bg-card";
+
 export function ScreenHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
   const pathname = usePathname() ?? "/agent";
   const router = useRouter();
@@ -44,8 +47,13 @@ export function ScreenHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
   };
 
   return (
-    <header className="relative flex flex-none items-center justify-between border-b border-border/80 bg-card px-4 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
-      <IconButton onClick={handleLeft} aria-label={root ? "Закрыть приложение" : "Назад"}>
+    <header className="relative z-20 grid flex-none grid-cols-[2.5rem_1fr_2.5rem] items-center gap-2 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <IconButton
+        onClick={handleLeft}
+        aria-label={root ? "Закрыть приложение" : "Назад"}
+        variant="ghost"
+        className={headerButtonClass}
+      >
         {root ? (
           <X className="size-[18px]" aria-hidden="true" />
         ) : (
@@ -53,11 +61,16 @@ export function ScreenHeader({ onOpenMenu }: { onOpenMenu: () => void }) {
         )}
       </IconButton>
 
-      <p className="pointer-events-none absolute left-1/2 top-1/2 max-w-[60%] -translate-x-1/2 -translate-y-1/2 truncate font-display text-[15px] font-bold tracking-[-0.01em] text-foreground">
+      <p className="pointer-events-none min-w-0 truncate text-center font-display text-[16px] font-extrabold tracking-[-0.02em] text-foreground">
         {APP_NAME}
       </p>
 
-      <IconButton onClick={onOpenMenu} aria-label="Быстрые действия">
+      <IconButton
+        onClick={onOpenMenu}
+        aria-label="Быстрые действия"
+        variant="ghost"
+        className={headerButtonClass}
+      >
         <MoreHorizontal className="size-5" aria-hidden="true" />
       </IconButton>
     </header>

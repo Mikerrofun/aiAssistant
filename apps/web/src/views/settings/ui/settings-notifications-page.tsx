@@ -202,7 +202,7 @@ export function SettingsNotificationsPage() {
   };
 
   return (
-    <div className="space-y-4 pb-6 pt-5">
+    <div className="space-y-4 pb-8 pt-5">
       <PageHeading
         title="Напоминания и уведомления"
         description="Сводка, контроль просрочки и активные напоминания."

@@ -15,7 +15,7 @@ export function PostDraftPage({ postId }: { postId: string }) {
 
   if (!post) {
     return (
-      <div className="space-y-5 pb-6 pt-5">
+      <div className="space-y-5 pb-8 pt-5">
         <PageHeading title="Публикация не найдена" />
         <EmptyState
           icon={<FileText />}

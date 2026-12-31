@@ -27,39 +27,46 @@
   --color-border-strong: var(--border-strong);
   --color-ring: var(--ring);
   --color-backdrop: var(--backdrop);
+
+  --radius-card: 1.75rem;
+  --radius-frame: 2.5rem;
 }
 
 :root {
   color-scheme: light;
 
-  --background: #f4f5f9;
-  --foreground: #101828;
+  --background: #edf0f7;
+  --foreground: #0c1a33;
   --card: #ffffff;
-  --card-foreground: #101828;
-  --primary: #2c4dd0;
+  --card-foreground: #0c1a33;
+  --primary: #1f3d8f;
   --primary-foreground: #ffffff;
-  --primary-soft: #e8edfc;
-  --primary-soft-foreground: #2441b4;
-  --secondary: #eceef4;
-  --secondary-foreground: #101828;
-  --muted: #e9ecf2;
-  --muted-foreground: #667085;
-  --accent: #e8edfc;
-  --accent-foreground: #2441b4;
-  --destructive: #c03a4e;
+  --primary-soft: #e1e9f8;
+  --primary-soft-foreground: #1a3474;
+  --secondary: #e5eaf4;
+  --secondary-foreground: #0c1a33;
+  --muted: #e1e6f1;
+  --muted-foreground: #5a6884;
+  --accent: #e1e9f8;
+  --accent-foreground: #1a3474;
+  --destructive: #b23a4e;
   --destructive-foreground: #ffffff;
-  --destructive-soft: #fbe9eb;
-  --success: #1e8a64;
-  --success-soft: #e2f3ec;
-  --border: #e3e6ee;
-  --border-strong: #d2d7e3;
-  --ring: #2c4dd0;
-  --backdrop: #0d1526;
+  --destructive-soft: #f9e7ea;
+  --success: #1a7a5e;
+  --success-soft: #dff1ea;
+  --border: #d9e0ec;
+  --border-strong: #c3cddf;
+  --ring: #1f3d8f;
+  --backdrop: #081226;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 }
 
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
+    background-color: var(--background);
   }
 
   body {
@@ -67,6 +74,7 @@
     color: var(--foreground);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
 
@@ -75,6 +83,11 @@
   select,
   button {
     font: inherit;
+  }
+
+  ::selection {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
   }
 }
 
@@ -86,47 +99,66 @@
   }
 }
 
-@keyframes page-in {
+/* Page transitions: directional slide between shell tabs and subpages */
+@keyframes page-forward {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate3d(22px, 0, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: none;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes page-back {
+  from {
+    opacity: 0;
+    transform: translate3d(-22px, 0, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes page-fade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes rise-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes sheet-in {
   from {
-    transform: translateY(28px);
-    opacity: 0;
+    transform: translate3d(0, 100%, 0);
   }
   to {
-    transform: translateY(0);
-    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes sheet-out {
   from {
-    transform: translateY(0);
-    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
   to {
-    transform: translateY(24px);
-    opacity: 0;
+    transform: translate3d(0, 100%, 0);
   }
 }
 
@@ -183,39 +215,77 @@
 
 @keyframes live-ring {
   0% {
-    transform: scale(0.85);
-    opacity: 0.5;
+    transform: scale(0.9);
+    opacity: 0.45;
   }
   80%,
   100% {
-    transform: scale(2.1);
+    transform: scale(2.2);
     opacity: 0;
   }
 }
 
 @keyframes nav-pop {
   0% {
-    transform: scale(0.9);
+    transform: scale(0.82);
   }
   60% {
-    transform: scale(1.06);
+    transform: scale(1.08);
   }
   100% {
     transform: scale(1);
   }
 }
 
+@keyframes dock-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 18px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mic-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.4;
+  }
+  80%,
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
 @layer utilities {
-  .animate-page-in {
-    animation: page-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  .animate-page-forward {
+    animation: page-forward 0.3s var(--ease-out-soft) both;
+    will-change: transform, opacity;
+  }
+
+  .animate-page-back {
+    animation: page-back 0.3s var(--ease-out-soft) both;
+    will-change: transform, opacity;
+  }
+
+  .animate-page-fade {
+    animation: page-fade 0.26s var(--ease-out-soft) both;
+    will-change: transform, opacity;
+  }
+
+  .animate-dock-in {
+    animation: dock-in 0.34s var(--ease-out-soft) both;
   }
 
   .animate-sheet-in {
-    animation: sheet-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: sheet-in 0.32s var(--ease-out-soft) both;
   }
 
   .animate-sheet-out {
-    animation: sheet-out 0.2s cubic-bezier(0.4, 0, 1, 1) both;
+    animation: sheet-out 0.22s cubic-bezier(0.4, 0, 1, 1) both;
   }
 
   .animate-fade-in {
@@ -227,15 +297,15 @@
   }
 
   .animate-check-in {
-    animation: check-in 0.18s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+    animation: check-in 0.18s var(--ease-spring) both;
   }
 
   .animate-nav-pop {
-    animation: nav-pop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: nav-pop 0.3s var(--ease-spring);
   }
 
   .reveal-item {
-    animation: rise-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: rise-in 0.34s var(--ease-out-soft) both;
     animation-delay: var(--reveal-delay, 0ms);
   }
 
@@ -253,15 +323,23 @@
     animation: live-ring 1.6s ease-out infinite;
   }
 
+  .mic-ring {
+    animation: mic-ring 2s var(--ease-out-soft) infinite;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .wave-bar,
     .live-dot,
     .live-ring,
+    .mic-ring,
     .animate-sheet-in,
     .animate-sheet-out,
     .animate-fade-in,
     .animate-fade-out,
-    .animate-page-in,
+    .animate-page-forward,
+    .animate-page-back,
+    .animate-page-fade,
+    .animate-dock-in,
     .animate-check-in,
     .animate-nav-pop,
     .reveal-item {

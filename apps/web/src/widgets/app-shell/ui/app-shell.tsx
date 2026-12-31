@@ -12,6 +12,7 @@ import { useBillingStore } from "@/entities/billing/model/store";
 import { useProjectStore } from "@/entities/project/model/store";
 import { useTaskStore } from "@/entities/task/model/store";
 import { isFocusedRoute } from "@/shared/config/navigation";
+import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import { Sheet } from "@/shared/ui/sheet";
 import { BottomNav } from "./bottom-nav";
@@ -20,11 +21,31 @@ import { ScreenHeader } from "./screen-header";
 
 const POLL_INTERVAL_MS = 900;
 
+function routeDepth(pathname: string): number {
+  return pathname.split("/").filter(Boolean).length;
+}
+
+function pageTransitionClass(previous: string, next: string): string {
+  if (previous === next) return "animate-page-fade";
+  const from = routeDepth(previous);
+  const to = routeDepth(next);
+  if (to > from) return "animate-page-forward";
+  if (to < from) return "animate-page-back";
+  return "animate-page-fade";
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/agent";
   const router = useRouter();
   const mainRef = useRef<HTMLElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pageAnimation, setPageAnimation] = useState("animate-page-fade");
+  const [trackedPathname, setTrackedPathname] = useState(pathname);
+
+  if (pathname !== trackedPathname) {
+    setPageAnimation(pageTransitionClass(trackedPathname, pathname));
+    setTrackedPathname(pathname);
+  }
 
   const runs = useAssistantRunStore((state) => state.runs);
   const syncActiveOnBoot = useAssistantRunStore((state) => state.syncActiveOnBoot);
@@ -92,12 +113,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-muted sm:p-4">
-      <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-background sm:h-[calc(100dvh-2rem)] sm:max-h-[920px] sm:rounded-[2.25rem] sm:border sm:border-border sm:shadow-[0_28px_80px_-32px_rgba(13,21,38,0.45)]">
+      <div className="relative flex h-dvh w-full max-w-[430px] flex-col overflow-hidden bg-background sm:h-[calc(100dvh-2rem)] sm:max-h-[920px] sm:rounded-frame sm:border sm:border-border sm:shadow-[0_34px_90px_-38px_rgba(8,18,38,0.55)]">
         <ScreenHeader onOpenMenu={() => setMenuOpen(true)} />
         <main
           key={pathname}
           ref={mainRef}
-          className="animate-page-in flex-1 overflow-y-auto overscroll-contain px-4"
+          className={cn("flex-1 overflow-y-auto overscroll-contain px-4", pageAnimation)}
         >
           {children}
         </main>

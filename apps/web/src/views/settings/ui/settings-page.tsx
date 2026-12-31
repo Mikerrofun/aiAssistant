@@ -45,13 +45,13 @@ export function SettingsPage() {
   const enabledSources = sources.filter((source) => source.enabled).length;
 
   return (
-    <div className="space-y-5 pb-6 pt-5">
+    <div className="space-y-5 pb-8 pt-5">
       <PageHeading title="Настройки" />
 
       <Link
         href="/settings/profile"
         style={revealDelay(0)}
-        className="reveal-item flex items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] outline-none transition-[background-color,transform] duration-200 hover:bg-secondary/30 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring/40"
+        className="reveal-item flex items-center gap-3 rounded-card border border-border bg-card p-4 shadow-[0_1px_2px_rgba(8,18,38,0.04),0_14px_34px_-26px_rgba(8,18,38,0.35)] outline-none transition-[background-color,transform] duration-200 hover:bg-secondary/30 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring/40"
       >
         <Avatar name={userName || "Профиль"} className="size-12 text-xl" />
         <span className="min-w-0 flex-1">
@@ -65,7 +65,7 @@ export function SettingsPage() {
         <ChevronRight className="size-4.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
       </Link>
 
-      <section className="reveal-item space-y-2" style={revealDelay(1)}>
+      <section className="reveal-item space-y-2.5" style={revealDelay(1)}>
         <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
           Аккаунт
         </h2>
@@ -86,7 +86,7 @@ export function SettingsPage() {
         </CardList>
       </section>
 
-      <section className="reveal-item space-y-2" style={revealDelay(2)}>
+      <section className="reveal-item space-y-2.5" style={revealDelay(2)}>
         <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
           Приложение
         </h2>
@@ -122,7 +122,7 @@ export function SettingsPage() {
         </CardList>
       </section>
 
-      <section className="reveal-item space-y-2" style={revealDelay(3)}>
+      <section className="reveal-item space-y-2.5" style={revealDelay(3)}>
         <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
           Маркетинг
         </h2>

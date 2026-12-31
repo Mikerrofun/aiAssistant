@@ -13,7 +13,7 @@ const COMMANDS = [
 
 export function SettingsBotCommandsPage() {
   return (
-    <div className="space-y-5 pb-6 pt-5">
+    <div className="space-y-5 pb-8 pt-5">
       <PageHeading
         title="Команды бота"
         description="Быстрые действия в чате с ассистентом."

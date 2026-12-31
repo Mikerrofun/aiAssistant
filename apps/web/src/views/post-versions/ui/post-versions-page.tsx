@@ -23,7 +23,7 @@ export function PostVersionsPage({ postId }: { postId: string }) {
 
   if (!post) {
     return (
-      <div className="space-y-5 pb-6 pt-5">
+      <div className="space-y-5 pb-8 pt-5">
         <PageHeading title="История версий" />
         <EmptyState
           icon={<History />}
@@ -43,7 +43,7 @@ export function PostVersionsPage({ postId }: { postId: string }) {
   const orderedVersions = post.versions.slice().sort((a, b) => b.version - a.version);
 
   return (
-    <div className="space-y-4 pb-6 pt-5">
+    <div className="space-y-4 pb-8 pt-5">
       <PageHeading title="История версий" description={`«${post.title}»`} />
 
       <p className="text-[13px] leading-relaxed text-muted-foreground">

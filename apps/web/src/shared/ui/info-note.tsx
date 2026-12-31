@@ -29,7 +29,7 @@ export function InfoNote({
   return (
     <div
       className={cn(
-        "flex gap-2.5 rounded-xl px-3.5 py-3 text-[13px] font-medium leading-relaxed",
+        "flex gap-2.5 rounded-2xl px-4 py-3 text-[13px] font-medium leading-relaxed",
         toneClasses[tone],
         className,
       )}

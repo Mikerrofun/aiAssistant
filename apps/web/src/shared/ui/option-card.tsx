@@ -32,7 +32,7 @@ export function OptionCard({
       aria-checked={selected}
       onClick={onSelect}
       className={cn(
-        "group flex w-full items-start gap-3 rounded-2xl border bg-card p-3.5 text-left outline-none transition-[border-color,background-color,box-shadow,transform] duration-200 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring/40",
+        "group flex w-full items-start gap-3 rounded-3xl border bg-card p-4 text-left outline-none transition-[border-color,background-color,box-shadow,transform] duration-200 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-ring/40",
         selected
           ? cn("border-primary ring-1 ring-primary/25", soft && "bg-primary-soft/30")
           : "border-border hover:bg-secondary/30",

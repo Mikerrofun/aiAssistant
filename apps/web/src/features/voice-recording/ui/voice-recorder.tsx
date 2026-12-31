@@ -24,13 +24,13 @@ export function VoiceRecorder({
   const canStop = status === "recording" || status === "paused";
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <RecorderCard status={status} seconds={seconds} onStart={onStart} onTogglePause={onTogglePause} />
 
       {error ? (
         <p
           role="alert"
-          className="rounded-xl bg-destructive-soft px-3.5 py-2.5 text-[13px] leading-relaxed font-medium text-destructive"
+          className="rounded-2xl bg-destructive-soft px-4 py-3 text-[13px] font-medium leading-relaxed text-destructive"
         >
           {error}
         </p>

@@ -29,7 +29,7 @@ export function Checkbox({
         onCheckedChange(!checked);
       }}
       className={cn(
-        "flex size-[22px] shrink-0 items-center justify-center rounded-[7px] border-2 outline-none transition-[background-color,border-color,transform] duration-150 active:scale-90 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:opacity-50",
+        "flex size-[22px] shrink-0 items-center justify-center rounded-lg border-2 outline-none transition-[background-color,border-color,transform] duration-150 active:scale-90 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:opacity-50",
         checked
           ? "border-primary bg-primary text-primary-foreground"
           : "border-border-strong bg-card hover:border-primary/60",

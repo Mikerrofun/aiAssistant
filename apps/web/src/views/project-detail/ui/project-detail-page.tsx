@@ -131,7 +131,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
 
   if (!project || notFound) {
     return (
-      <div className="space-y-5 pb-6 pt-5">
+      <div className="space-y-5 pb-8 pt-5">
         <PageHeading title="Проект не найден" />
         <EmptyState
           icon={<Folder />}
@@ -195,7 +195,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
   };
 
   return (
-    <div className="space-y-6 pb-6 pt-5">
+    <div className="space-y-6 pb-8 pt-5">
       <ProjectOverview
         project={project}
         parent={parent}

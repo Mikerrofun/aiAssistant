@@ -48,7 +48,7 @@ export function SourcesPage() {
   };
 
   return (
-    <div className="space-y-5 pb-6 pt-5">
+    <div className="space-y-5 pb-8 pt-5">
       <PageHeading
         title="Источники"
         description="Каналы и сайты, из которых ИИ собирает идеи для подборок."

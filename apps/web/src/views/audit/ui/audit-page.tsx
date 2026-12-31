@@ -63,7 +63,7 @@ export function AuditPage() {
     filter === "ALL" ? visibleEvents : visibleEvents.filter((event) => event.category === filter);
 
   return (
-    <div className="space-y-5 pb-6 pt-5">
+    <div className="space-y-5 pb-8 pt-5">
       <PageHeading
         title="Журнал действий"
         description="Подтверждения, изменения и результаты операций ассистента."

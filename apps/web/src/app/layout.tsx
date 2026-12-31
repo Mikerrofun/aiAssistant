@@ -31,12 +31,12 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#f4f5f9",
+  themeColor: "#edf0f7",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ru" className="bg-muted">
+    <html lang="ru" className="bg-background">
       <body className={`${inter.variable} ${manrope.variable} font-sans antialiased`}>
         <AppShell>{children}</AppShell>
       </body>

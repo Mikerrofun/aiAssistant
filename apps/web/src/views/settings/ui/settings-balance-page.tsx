@@ -63,7 +63,7 @@ export function SettingsBalancePage() {
   };
 
   return (
-    <div className="space-y-5 pb-6 pt-5">
+    <div className="space-y-5 pb-8 pt-5">
       <PageHeading
         title="Баланс и расход"
         description="Списания в USD за AI-операции ассистента."

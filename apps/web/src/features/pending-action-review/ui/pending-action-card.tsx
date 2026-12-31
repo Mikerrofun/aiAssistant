@@ -87,10 +87,10 @@ export function PendingActionCard({
       data-pending-action-card={action.id}
       className={
         expired
-          ? "scroll-mt-4 space-y-3 rounded-[22px] border-border bg-secondary/40 p-4 opacity-85"
+          ? "scroll-mt-4 space-y-3 border-border bg-secondary/40 p-4 opacity-85"
           : needsClarification
-            ? "scroll-mt-4 space-y-3 rounded-[22px] border-amber-300/80 bg-card p-4"
-            : "scroll-mt-4 space-y-3 rounded-[22px] border-primary/25 bg-card p-4"
+            ? "scroll-mt-4 space-y-3 border-amber-300/80 bg-card p-4"
+            : "scroll-mt-4 space-y-3 border-primary/25 bg-card p-4"
       }
     >
       <div className="flex items-center justify-between gap-2">
@@ -132,7 +132,7 @@ export function PendingActionCard({
                   type="button"
                   onClick={handleEditClick}
                   disabled={busy}
-                  className="inline-flex items-center rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[12px] font-semibold text-amber-900 transition-colors hover:bg-amber-100"
+                  className="inline-flex items-center rounded-full border border-amber-300 bg-card px-2.5 py-0.5 text-[12px] font-semibold text-amber-900 transition-colors hover:bg-amber-100"
                 >
                   {MISSING_FIELD_LABELS[field]}
                 </button>
