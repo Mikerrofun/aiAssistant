@@ -4,6 +4,7 @@ export const COMMAND_PROMPT_NAMES = {
   router: "assistant_router",
   handlersBase: "agent_handlers_base",
   taskCreate: "agent_task_create",
+  reminderRules: "agent_reminder_rules",
 } as const;
 
 export const PENDING_ACTION_TTL_HOURS = 12;

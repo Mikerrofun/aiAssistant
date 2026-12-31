@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,8 +30,6 @@ export const ASSISTANT_TOOLS: AssistantTool[] = [
   { name: "unknown", description: "Не удалось надёжно определить действие" },
 ];
 
-export const ASSISTANT_MAIN_PROMPT = `Ты — основной AI-ассистент Mini App. Определи намерение пользователя и верни структурированный результат по схеме. В этом срезе промпт не вызывается.`;
-
 const here = dirname(fileURLToPath(import.meta.url));
 export const VOICE_VALIDATION_PROMPT_PATH = resolve(
   here,
@@ -47,6 +46,11 @@ export const AGENT_HANDLERS_BASE_PROMPT_PATH = resolve(
 export const AGENT_TASK_CREATE_PROMPT_PATH = resolve(
   here,
   "../../../../../docs/Prompt/AgentTaskCreate.md",
+);
+
+export const AGENT_REMINDER_RULES_PROMPT_PATH = resolve(
+  here,
+  "../../../../../docs/Prompt/AgentReminderRules.md",
 );
 
 export function normalizePromptText(text: string): string {
@@ -93,6 +97,17 @@ export function loadAgentTaskCreatePrompt(
   return extractPromptFromMarkdown(markdown, filePath);
 }
 
+export function loadAgentReminderRulesPrompt(
+  filePath: string = AGENT_REMINDER_RULES_PROMPT_PATH,
+): string {
+  const markdown = readFileSync(filePath, "utf-8");
+  return extractPromptFromMarkdown(markdown, filePath);
+}
+
+export function computePromptHash(normalizedText: string): string {
+  return createHash("sha256").update(normalizedText, "utf8").digest("hex");
+}
+
 export function computeNextPromptVersion(currentVersion: string): string {
   const trimmed = currentVersion.trim();
   const parsed = /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : 0;
@@ -112,10 +127,11 @@ export async function upsertPromptWithAutoVersion(input: {
 }): Promise<PromptUpsertResult> {
   const db = getDb();
   const nextText = normalizePromptText(input.text);
+  const nextHash = computePromptHash(nextText);
   const [existing] = await db
     .select({
       id: prompts.id,
-      text: prompts.text,
+      contentHash: prompts.contentHash,
       fileVersion: prompts.fileVersion,
     })
     .from(prompts)
@@ -126,6 +142,7 @@ export async function upsertPromptWithAutoVersion(input: {
     await db.insert(prompts).values({
       name: input.name,
       text: nextText,
+      contentHash: nextHash,
       fileVersion: "1",
     });
     return {
@@ -136,7 +153,7 @@ export async function upsertPromptWithAutoVersion(input: {
     };
   }
 
-  if (normalizePromptText(existing.text) === nextText) {
+  if (existing.contentHash === nextHash) {
     return {
       name: input.name,
       action: "unchanged",
@@ -150,6 +167,7 @@ export async function upsertPromptWithAutoVersion(input: {
     .update(prompts)
     .set({
       text: nextText,
+      contentHash: nextHash,
       fileVersion: nextVersion,
       updatedAt: new Date(),
     })
@@ -194,16 +212,15 @@ export async function seedDatabase(): Promise<void> {
     })
     .onConflictDoNothing({ target: assistants.key });
 
-  await db
-    .insert(prompts)
-    .values({ name: "assistant_main", text: ASSISTANT_MAIN_PROMPT, fileVersion: "1" })
-    .onConflictDoNothing({ target: prompts.name });
+  // Удаляем устаревшую заглушку (идемпотентно).
+  await db.delete(prompts).where(eq(prompts.name, "assistant_main"));
 
   const managedPrompts = [
     { name: "voice_validation", text: loadVoiceValidationPrompt() },
     { name: "assistant_router", text: loadAssistantRouterPrompt() },
     { name: "agent_handlers_base", text: loadAgentHandlersBasePrompt() },
     { name: "agent_task_create", text: loadAgentTaskCreatePrompt() },
+    { name: "agent_reminder_rules", text: loadAgentReminderRulesPrompt() },
   ];
 
   for (const prompt of managedPrompts) {

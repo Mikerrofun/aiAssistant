@@ -12,5 +12,4 @@ export const ALLOWED_AUDIO_MIME_TYPES = [
 
 export const PROMPT_NAMES = {
   validationRun: "voice_validation",
-  assistantMain: "assistant_main",
 } as const;

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { loadProjectEnv } from "../../apps/api/src/shared/lib/load-env";
 import {
   loadAgentHandlersBasePrompt,
+  loadAgentReminderRulesPrompt,
   loadAgentTaskCreatePrompt,
   loadAssistantRouterPrompt,
   loadVoiceValidationPrompt,
@@ -319,6 +320,7 @@ function evaluateCase(params: {
 const routerPromptText = loadAssistantRouterPrompt();
 const handlersBasePromptText = loadAgentHandlersBasePrompt();
 const taskCreatePromptText = loadAgentTaskCreatePrompt();
+const reminderRulesPromptText = loadAgentReminderRulesPrompt();
 const voiceValidationPromptText = loadVoiceValidationPrompt();
 
 function makeLiveDeps(): CommandRunDeps {
@@ -328,6 +330,7 @@ function makeLiveDeps(): CommandRunDeps {
         if (name === "assistant_router") return { text: routerPromptText, fileVersion: "3" };
         if (name === "agent_handlers_base") return { text: handlersBasePromptText, fileVersion: "1" };
         if (name === "agent_task_create") return { text: taskCreatePromptText, fileVersion: "4" };
+        if (name === "agent_reminder_rules") return { text: reminderRulesPromptText, fileVersion: "1" };
         return null;
       },
     },

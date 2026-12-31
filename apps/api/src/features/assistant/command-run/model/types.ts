@@ -75,6 +75,7 @@ export type CommandRunPrefetchedData = {
   routerPrompt?: PromptLookup | null;
   handlersBasePrompt?: PromptLookup | null;
   taskCreatePrompt?: PromptLookup | null;
+  reminderRulesPrompt?: PromptLookup | null;
 };
 
 export type CommandRunInput = {
@@ -121,6 +122,7 @@ export type ActionHandlerContext = {
   onStageChange?: CommandRunStageObserver;
   prefetchedHandlersBasePrompt?: PromptLookup | null;
   prefetchedTaskCreatePrompt?: PromptLookup | null;
+  prefetchedReminderRulesPrompt?: PromptLookup | null;
 };
 
 export type ActionHandlerProposeResult<TDraft> = {

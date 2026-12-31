@@ -358,6 +358,10 @@ describe("runCommandRun", () => {
     const taskCreateSystemMessage = (callTaskCreateModel.mock.calls[0] as any)?.[0]?.messages?.[0]?.content;
     expect(taskCreateSystemMessage).toContain("system prompt for agent_handlers_base");
     expect(taskCreateSystemMessage).toContain("system prompt for agent_task_create");
+    expect(taskCreateSystemMessage).toContain("system prompt for agent_reminder_rules");
+    expect(taskCreateSystemMessage.indexOf("agent_task_create")).toBeLessThan(
+      taskCreateSystemMessage.indexOf("agent_reminder_rules"),
+    );
     expect(result.pipelineStats).toEqual({});
     expect(result.proposal?.payload.priority).toBe("URGENT");
   });

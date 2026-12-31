@@ -64,6 +64,13 @@
       "when": 1798648000000,
       "tag": "0008_reminders_and_is_approximate",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798651500000,
+      "tag": "0009_prompts_content_hash",
+      "breakpoints": true
     }
   ]
 }

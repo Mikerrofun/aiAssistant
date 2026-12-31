@@ -152,19 +152,24 @@ export const taskCreateHandler: ActionHandler<SimilarActiveTask[], TaskCreateLlm
   },
 
   async propose(context, similarTasks) {
-    const [basePrompt, prompt] = await Promise.all([
+    const [basePrompt, prompt, reminderRules] = await Promise.all([
       context.prefetchedHandlersBasePrompt !== undefined
         ? Promise.resolve(context.prefetchedHandlersBasePrompt)
         : context.deps.prompts.getByName(COMMAND_PROMPT_NAMES.handlersBase),
       context.prefetchedTaskCreatePrompt !== undefined
         ? Promise.resolve(context.prefetchedTaskCreatePrompt)
         : context.deps.prompts.getByName(COMMAND_PROMPT_NAMES.taskCreate),
+      context.prefetchedReminderRulesPrompt !== undefined
+        ? Promise.resolve(context.prefetchedReminderRulesPrompt)
+        : context.deps.prompts.getByName(COMMAND_PROMPT_NAMES.reminderRules),
     ]);
     if (!prompt) {
       throw new CommandPipelineError("prompt_not_configured");
     }
 
-    const systemPrompt = basePrompt ? `${basePrompt.text}\n\n${prompt.text}` : prompt.text;
+    const systemPrompt = [basePrompt?.text, prompt.text, reminderRules?.text]
+      .filter((part): part is string => Boolean(part))
+      .join("\n\n");
     const messages: ChatMessage[] = [
       { role: "system", content: systemPrompt },
       { role: "user", content: buildTaskCreateUserMessage(context, similarTasks) },

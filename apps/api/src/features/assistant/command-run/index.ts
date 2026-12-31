@@ -50,7 +50,14 @@ export async function prefetchCommandRunData(
   deps: CommandRunDeps = defaultCommandRunDeps(),
 ): Promise<CommandRunPrefetchedData> {
   const now = input.now ?? new Date();
-  const [projects, recentContext, routerPrompt, handlersBasePrompt, taskCreatePrompt] =
+  const [
+    projects,
+    recentContext,
+    routerPrompt,
+    handlersBasePrompt,
+    taskCreatePrompt,
+    reminderRulesPrompt,
+  ] =
     await Promise.all([
       deps.projects.listActiveForRouting(),
       input.contextTtlMinutes > 0
@@ -63,9 +70,17 @@ export async function prefetchCommandRunData(
       deps.prompts.getByName(COMMAND_PROMPT_NAMES.router),
       deps.prompts.getByName(COMMAND_PROMPT_NAMES.handlersBase),
       deps.prompts.getByName(COMMAND_PROMPT_NAMES.taskCreate),
+      deps.prompts.getByName(COMMAND_PROMPT_NAMES.reminderRules),
     ]);
 
-  return { projects, recentContext, routerPrompt, handlersBasePrompt, taskCreatePrompt };
+  return {
+    projects,
+    recentContext,
+    routerPrompt,
+    handlersBasePrompt,
+    taskCreatePrompt,
+    reminderRulesPrompt,
+  };
 }
 
 export async function runCommandRun(
@@ -130,6 +145,7 @@ export async function runCommandRun(
     onStageChange: input.onStageChange,
     prefetchedHandlersBasePrompt: prefetched?.handlersBasePrompt,
     prefetchedTaskCreatePrompt: prefetched?.taskCreatePrompt,
+    prefetchedReminderRulesPrompt: prefetched?.reminderRulesPrompt,
   };
 
   // Run duplicate retrieval, task-create LLM, and non-blocking stage progress

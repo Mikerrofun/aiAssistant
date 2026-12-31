@@ -70,7 +70,7 @@
 - **Схема БД и миграции** (`apps/api/src/shared/db/schema/`, `apps/api/drizzle/`):
   - Таблицы: `assistants`, `assistant_runs`, `assistant_context`, `prompts`.
   - Миграции: `0000_spooky_venus.sql` (базовая схема), `0001_voice_step_v2.sql` (поля `source`, `stage`, `costs`, удаление `updated_at` и `assistant_costs`), `0002_slim_pipeline_data.sql` (упрощение `costs` до `number | null` по этапам и `pipeline_stats` до массивов кодов ошибок `string[]`).
-- **Скрипты** (`apps/api/src/scripts/`): `migrate.ts`, `seed.ts` (добавляет `main`-ассистента, промпты `assistant_main` v1 и `voice_validation` v2), `verify-seed.ts`, `update-voice-validation-prompt.ts`.
+- **Скрипты** (`apps/api/src/scripts/`): `migrate.ts`, `seed.ts` (добавляет `main`-ассистента, управляемые промпты `voice_validation`, `assistant_router`, `agent_handlers_base`, `agent_task_create`, `agent_reminder_rules`), `verify-seed.ts`, `update-voice-validation-prompt.ts`.
 - **Тесты** (`apps/api/tests/`): 11 Vitest-файлов (`assistant-run-persistence`, `assistant-runs-repository`, `claudehub-llm`, `cleaner`, `diff-llm`, `finalization`, `retry-window`, `stt-fallback`, `transcript-guard`, `validate`, `voice-run`).
 
 ### Фронтенд (`apps/web`)

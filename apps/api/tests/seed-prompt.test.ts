@@ -4,6 +4,7 @@ import {
   extractPromptFromMarkdown,
   formatPromptUpsertLog,
   loadAgentHandlersBasePrompt,
+  loadAgentReminderRulesPrompt,
   loadAgentTaskCreatePrompt,
   loadAssistantRouterPrompt,
   loadVoiceValidationPrompt,
@@ -52,6 +53,15 @@ describe("prompt seed helpers", () => {
     const taskCreatePrompt = loadAgentTaskCreatePrompt();
     expect(taskCreatePrompt).toContain('"dueDate"');
     expect(taskCreatePrompt).toContain('"dueTime"');
+    expect(taskCreatePrompt).not.toContain('"reminder"');
+  });
+
+  it("keeps reminder rules only in AgentReminderRules.md", () => {
+    const reminderPrompt = loadAgentReminderRulesPrompt();
+    expect(reminderPrompt).toContain('"reminder"');
+    expect(reminderPrompt).toContain("day_before");
+    expect(reminderPrompt).toContain("on_due_date");
+    expect(reminderPrompt).toContain("НИКОГДА не требует уточнения");
   });
 
   it("formats seed logs for created, unchanged and updated actions", () => {
