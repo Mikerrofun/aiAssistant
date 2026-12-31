@@ -131,7 +131,7 @@ export function TasksPage() {
   };
 
   return (
-    <div className="space-y-5 pb-6 pt-5">
+    <div className="space-y-5 pb-8 pt-5">
       <PageHeading
         title="Задачи"
         description={formatDateWithWeekday(todayKey)}
@@ -140,9 +140,9 @@ export function TasksPage() {
             href="/tasks/new"
             aria-label="Добавить задачу"
             className={buttonStyles({
-              variant: "primary-soft",
+              variant: "primary",
               size: "icon",
-              className: "size-11 rounded-2xl",
+              className: "size-11",
             })}
           >
             <Plus className="size-5" aria-hidden="true" />

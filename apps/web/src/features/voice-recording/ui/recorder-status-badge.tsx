@@ -11,25 +11,23 @@ const STATUS_LABELS: Record<RecorderStatus, string> = {
 
 export function RecorderStatusBadge({ status }: { status: RecorderStatus }) {
   const active = status === "recording";
-  const muted = status === "idle" || status === "paused" || status === "stopping" || status === "requesting";
 
   return (
     <span
       role="status"
       className={cn(
-        "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[12px] font-semibold transition-colors duration-300",
-        active ? "bg-success-soft text-success" : "bg-secondary text-muted-foreground",
-        muted && "text-muted-foreground",
+        "inline-flex items-center gap-2 text-[12px] font-semibold tracking-tight transition-colors duration-300",
+        active ? "text-primary" : "text-muted-foreground",
       )}
     >
-      <span aria-hidden="true" className="relative flex size-1.5 items-center justify-center">
+      <span aria-hidden="true" className="relative flex size-2 items-center justify-center">
         {active ? (
-          <span className="live-ring absolute inline-flex size-1.5 rounded-full bg-success" />
+          <span className="live-ring absolute inline-flex size-2 rounded-full bg-primary" />
         ) : null}
         <span
           className={cn(
-            "relative inline-flex size-1.5 rounded-full",
-            active ? "live-dot bg-success" : "bg-muted-foreground/60",
+            "relative inline-flex size-2 rounded-full",
+            active ? "live-dot bg-primary" : "bg-muted-foreground/50",
           )}
         />
       </span>

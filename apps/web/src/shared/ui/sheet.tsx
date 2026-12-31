@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
 
-const EXIT_DURATION_MS = 200;
+const EXIT_DURATION_MS = 220;
 
 export function Sheet({
   open,
@@ -71,7 +71,7 @@ export function Sheet({
         aria-label="Закрыть"
         onClick={onClose}
         className={cn(
-          "absolute inset-0 cursor-default bg-backdrop/45 backdrop-blur-[2px]",
+          "absolute inset-0 cursor-default bg-backdrop/55 backdrop-blur-[3px]",
           closing ? "animate-fade-out" : "animate-fade-in",
         )}
       />
@@ -82,18 +82,18 @@ export function Sheet({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cn(
-          "relative z-10 flex max-h-[85dvh] w-full max-w-[430px] flex-col rounded-t-[28px] border border-border bg-card shadow-[0_-24px_60px_-30px_rgba(13,21,38,0.45)] outline-none sm:mb-5 sm:max-h-[min(86dvh,760px)] sm:rounded-[28px]",
+          "relative z-10 flex max-h-[85dvh] w-full max-w-[430px] flex-col rounded-t-[2rem] border border-border/70 bg-card shadow-[0_-30px_70px_-32px_rgba(8,18,38,0.55)] outline-none sm:mb-5 sm:max-h-[min(86dvh,760px)] sm:rounded-[2rem]",
           closing ? "animate-sheet-out" : "animate-sheet-in",
         )}
       >
-        <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-border-strong" aria-hidden="true" />
+        <div className="mx-auto mt-2.5 h-1.5 w-11 shrink-0 rounded-full bg-border-strong/80" aria-hidden="true" />
         <div className="flex shrink-0 items-start justify-between gap-3 px-5 pb-2 pt-4">
           <div className="min-w-0">
-            <h2 id={titleId} className="font-display text-lg font-bold tracking-tight text-foreground">
+            <h2 id={titleId} className="font-display text-[19px] font-extrabold tracking-[-0.02em] text-foreground">
               {title}
             </h2>
             {description ? (
-              <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground">{description}</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted-foreground text-pretty">{description}</p>
             ) : null}
           </div>
           <button
@@ -105,7 +105,7 @@ export function Sheet({
             <X className="size-4.5" aria-hidden="true" />
           </button>
         </div>
-        <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-2">
+        <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 pt-2">
           {children}
         </div>
         {footer ? (

@@ -38,7 +38,7 @@ export function SettingsStoragePage() {
   };
 
   return (
-    <div className="space-y-4 pb-6 pt-5">
+    <div className="space-y-4 pb-8 pt-5">
       <PageHeading
         title="Хранение и архив"
         description="Политика хранения архивных данных и временных файлов."

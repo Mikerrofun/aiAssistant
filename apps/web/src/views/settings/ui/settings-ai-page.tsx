@@ -75,7 +75,7 @@ export function SettingsAiPage() {
   };
 
   return (
-    <div className="space-y-4 pb-6 pt-5">
+    <div className="space-y-4 pb-8 pt-5">
       <PageHeading
         title="ИИ и память"
         description="История действий и кратковременный контекст диалога."

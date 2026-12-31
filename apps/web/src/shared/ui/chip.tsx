@@ -23,7 +23,7 @@ export function Chip({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold leading-none",
+        "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-semibold leading-none",
         toneClasses[tone],
         className,
       )}

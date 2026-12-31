@@ -1,20 +1,11 @@
 "use client";
 
 import { Loader2, Mic, Pause, Play } from "lucide-react";
-import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import type { RecorderStatus } from "../model/types";
 import { RecorderStatusBadge } from "./recorder-status-badge";
 import { RecorderTimer } from "./recorder-timer";
 import { Waveform } from "./waveform";
-
-const HINTS: Partial<Record<RecorderStatus, string>> = {
-  idle: "Нажмите, чтобы начать запись. Максимум — 5 минут.",
-  recording: "После остановки появится итоговый транскрипт.",
-  paused: "Запись приостановлена. Можно продолжить или остановить.",
-  stopping: "Сохраняем запись…",
-  requesting: "Разрешите доступ к микрофону в браузере.",
-};
 
 export function RecorderCard({
   status,
@@ -28,49 +19,69 @@ export function RecorderCard({
   onTogglePause: () => void;
 }) {
   const active = status === "recording";
-  const paused = status === "paused" || status === "idle" || status === "stopping" || status === "requesting";
+  const live = status === "recording" || status === "paused";
+  const requesting = status === "requesting";
+
+  if (!live && status !== "stopping") {
+    return (
+      <Card className="flex flex-col items-center px-6 pb-7 pt-9">
+        <button
+          type="button"
+          onClick={onStart}
+          disabled={requesting}
+          aria-label={requesting ? "Запрос доступа к микрофону" : "Начать запись голоса"}
+          className="group relative flex size-28 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_20px_40px_-16px_var(--primary),inset_0_1px_0_rgba(255,255,255,0.2)] outline-none transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.03] active:scale-95 focus-visible:ring-4 focus-visible:ring-ring/25 disabled:cursor-wait disabled:hover:scale-100"
+        >
+          {!requesting ? (
+            <span
+              aria-hidden="true"
+              className="mic-ring pointer-events-none absolute inset-0 rounded-full border-2 border-primary/40"
+            />
+          ) : null}
+          {requesting ? (
+            <Loader2 className="size-10 animate-spin" aria-hidden="true" />
+          ) : (
+            <Mic
+              className="size-10 transition-transform duration-200 group-hover:scale-105"
+              strokeWidth={2}
+              aria-hidden="true"
+            />
+          )}
+        </button>
+        <p className="mt-5 text-center text-[13px] font-medium leading-relaxed text-muted-foreground">
+          {requesting ? "Разрешите доступ к микрофону" : "Нажмите, чтобы начать запись"}
+        </p>
+      </Card>
+    );
+  }
 
   return (
-    <Card className="flex flex-col items-center rounded-[28px] px-5 py-7">
+    <Card className="flex flex-col items-center px-5 pb-6 pt-6">
       <RecorderStatusBadge status={status} />
-      <RecorderTimer seconds={seconds} paused={paused} />
-      <Waveform active={active} tone="success" className="mt-6 h-12" />
+      <RecorderTimer seconds={seconds} paused={!active} />
+      <Waveform active={active} tone="primary" className="mt-4 h-10" />
 
-      {status === "idle" ? (
-        <Button onClick={onStart} className="mt-4 px-5">
-          <Mic className="size-4" aria-hidden="true" />
-          Начать запись
-        </Button>
-      ) : null}
-
-      {status === "requesting" ? (
-        <Button disabled className="mt-4 px-5">
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          Запрос доступа…
-        </Button>
-      ) : null}
-
-      {status === "recording" || status === "paused" ? (
-        <Button variant="ghost" size="sm" onClick={onTogglePause} className="mt-4">
-          {paused ? (
-            <Play className="size-4" aria-hidden="true" />
+      {live ? (
+        <button
+          type="button"
+          onClick={onTogglePause}
+          aria-label={active ? "Поставить запись на паузу" : "Продолжить запись"}
+          className="mt-5 flex size-12 items-center justify-center rounded-full border border-border-strong bg-card text-foreground outline-none transition-[transform,background-color] duration-150 hover:bg-secondary/70 active:scale-95 focus-visible:ring-2 focus-visible:ring-ring/40"
+        >
+          {active ? (
+            <Pause className="size-5" aria-hidden="true" />
           ) : (
-            <Pause className="size-4" aria-hidden="true" />
+            <Play className="size-5" aria-hidden="true" />
           )}
-          {paused ? "Продолжить" : "Пауза"}
-        </Button>
-      ) : null}
-
-      {status === "stopping" ? (
-        <Button disabled variant="ghost" size="sm" className="mt-4">
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          Останавливаем…
-        </Button>
-      ) : null}
-
-      <p className="mt-2 text-center text-[13px] leading-relaxed text-muted-foreground">
-        {HINTS[status] ?? HINTS.idle}
-      </p>
+        </button>
+      ) : (
+        <span
+          aria-hidden="true"
+          className="mt-5 flex size-12 items-center justify-center rounded-full bg-secondary text-muted-foreground"
+        >
+          <Loader2 className="size-5 animate-spin" />
+        </span>
+      )}
     </Card>
   );
 }

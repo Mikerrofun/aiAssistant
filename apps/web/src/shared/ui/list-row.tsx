@@ -45,7 +45,7 @@ export function ListRow({
       {trailing}
       {withChevron ? (
         <ChevronRight
-          className="size-4.5 shrink-0 text-muted-foreground/70 transition-transform duration-200 group-hover:translate-x-0.5"
+          className="size-4.5 shrink-0 text-muted-foreground/60 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary"
           aria-hidden="true"
         />
       ) : null}
@@ -53,7 +53,7 @@ export function ListRow({
   );
 
   const base =
-    "group flex w-full items-center gap-3 px-4 py-3.5 text-left outline-none transition-colors duration-200 focus-visible:bg-secondary/55 active:bg-secondary/50";
+    "group flex w-full items-center gap-3 px-4 py-4 text-left outline-none transition-colors duration-200 focus-visible:bg-secondary/55 active:bg-secondary/50";
 
   if (href) {
     return (

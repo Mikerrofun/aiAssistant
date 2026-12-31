@@ -386,7 +386,7 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
   const textSubmitDisabled = textSubmitting || !textValue.trim() || textTooLong;
 
   return (
-    <div className="space-y-5 pb-6 pt-5">
+    <div className="space-y-5 pb-8 pt-5">
       <PageHeading
         title="Агент"
         description="Диктуйте голосом или пишите текстом — обработка идёт в фоне."
@@ -404,12 +404,12 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
 
       {mode === "voice" ? (
         uploadingVoice ? (
-          <Card className="flex flex-col items-center rounded-[28px] px-5 py-8 text-center">
+          <Card className="flex flex-col items-center rounded-card px-6 py-9 text-center">
             <span
               aria-hidden="true"
-              className="flex size-11 items-center justify-center rounded-2xl bg-primary-soft text-primary-soft-foreground"
+              className="flex size-14 items-center justify-center rounded-full bg-primary-soft text-primary"
             >
-              <Loader2 className="size-5 animate-spin" />
+              <Loader2 className="size-6 animate-spin" aria-hidden="true" />
             </span>
             <p
               role="status"
@@ -435,7 +435,7 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
         )
       ) : (
         <form onSubmit={(event) => void handleTextSubmit(event)} className="space-y-3">
-          <Card className="space-y-3 rounded-[24px] p-4">
+          <Card className="space-y-3.5 rounded-card p-4">
             <Field
               label="Текст для обработки"
               htmlFor="agent-text-input"
@@ -482,7 +482,7 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
               key={action.href}
               href={action.href}
               onClick={(event) => handleQuickActionClick(event, action.href)}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-2.5 py-2.5 text-[13px] font-semibold text-foreground outline-none transition-[background-color,transform] duration-150 hover:bg-secondary/60 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring/40"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-border bg-card px-2.5 py-3 text-[13px] font-semibold text-foreground shadow-[0_1px_2px_rgba(8,18,38,0.04)] outline-none transition-[background-color,border-color,transform] duration-150 hover:border-border-strong hover:bg-secondary/50 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-ring/40"
             >
               <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
               <span className="truncate">{action.label}</span>
@@ -498,9 +498,9 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
               key={run.id}
               role="status"
               aria-live="polite"
-              className="flex items-start gap-3 rounded-[20px] border-primary/25 bg-primary-soft/50 p-4"
+              className="reveal-item flex items-start gap-3 rounded-3xl border-primary/20 bg-primary-soft/60 p-4"
             >
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1">
@@ -529,7 +529,7 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
           {confirmedNotices.map((notice) => (
             <Card
               key={notice.pendingActionId}
-              className="flex items-start gap-3 rounded-[20px] border-success/30 bg-success-soft/50 p-3.5"
+              className="reveal-item flex items-start gap-3 rounded-3xl border-success/25 bg-success-soft/60 p-4"
             >
               <CheckCircle2 className="mt-0.5 size-4.5 shrink-0 text-success" aria-hidden="true" />
               <div className="min-w-0 flex-1">
@@ -613,7 +613,7 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
               return (
                 <Card
                   key={run.id}
-                  className="flex items-start gap-3 rounded-[20px] border-destructive/25 bg-destructive-soft/40 p-4"
+                  className="reveal-item flex items-start gap-3 rounded-3xl border-destructive/25 bg-destructive-soft/50 p-4"
                 >
                   <AlertCircle
                     className="mt-0.5 size-4.5 shrink-0 text-destructive"
@@ -645,7 +645,7 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
             }
 
             return (
-              <Card key={run.id} className="rounded-[24px] p-5">
+              <Card key={run.id} className="reveal-item rounded-card p-5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-primary">
                     {run.source === "text" ? (
@@ -681,7 +681,7 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
                     </button>
                   </div>
                 </div>
-                <p className="mt-3 whitespace-pre-wrap font-sans text-[15px] leading-relaxed text-foreground">
+                <p className="mt-3 whitespace-pre-wrap font-sans text-[15px] leading-relaxed text-foreground text-pretty">
                   {run.text}
                 </p>
               </Card>

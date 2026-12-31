@@ -6,7 +6,7 @@ import { PageHeading } from "@/shared/ui/page-heading";
 
 export default function NotFound() {
   return (
-    <div className="space-y-5 pb-6 pt-5">
+    <div className="space-y-5 pb-8 pt-5">
       <PageHeading title="Страница не найдена" />
       <EmptyState
         icon={<Compass />}

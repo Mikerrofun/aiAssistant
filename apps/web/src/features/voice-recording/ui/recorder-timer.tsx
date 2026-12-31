@@ -9,7 +9,7 @@ export function RecorderTimer({ seconds, paused }: { seconds: number; paused: bo
       role="timer"
       aria-label={`Время записи ${label}`}
       className={cn(
-        "mt-4 font-display text-[46px] font-extrabold leading-none tracking-[-0.03em] tabular-nums transition-colors duration-300",
+        "mt-3 font-display text-[42px] font-extrabold leading-none tracking-[-0.03em] tabular-nums transition-colors duration-300",
         paused ? "text-muted-foreground" : "text-foreground",
       )}
     >

@@ -33,7 +33,7 @@ export function ContentPage() {
   }, [ideas, posts, sources]);
 
   return (
-    <div className="space-y-5 pb-6 pt-5">
+    <div className="space-y-5 pb-8 pt-5">
       <PageHeading
         title="Контент"
         description="Идеи для публикаций, черновики и обложки."

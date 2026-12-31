@@ -13,8 +13,8 @@ const toneClasses: Record<IconTileTone, string> = {
 };
 
 const sizeClasses: Record<IconTileSize, string> = {
-  sm: "size-8 rounded-[10px] [&>svg]:size-4",
-  md: "size-10 rounded-xl [&>svg]:size-5",
+  sm: "size-8 rounded-xl [&>svg]:size-4",
+  md: "size-10 rounded-2xl [&>svg]:size-5",
   lg: "size-12 rounded-2xl [&>svg]:size-6",
 };
 

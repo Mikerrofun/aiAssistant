@@ -66,7 +66,7 @@ export function ProjectsPage() {
   };
 
   return (
-    <div className="space-y-5 pb-6 pt-5">
+    <div className="space-y-5 pb-8 pt-5">
       <PageHeading
         title="Проекты"
         description="Карта направлений по приоритетам P1–P3"
@@ -75,9 +75,9 @@ export function ProjectsPage() {
             href="/projects/new"
             aria-label="Создать проект"
             className={buttonStyles({
-              variant: "primary-soft",
+              variant: "primary",
               size: "icon",
-              className: "size-11 rounded-2xl",
+              className: "size-11",
             })}
           >
             <Plus className="size-5" aria-hidden="true" />
