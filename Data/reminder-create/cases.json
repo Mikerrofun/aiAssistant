@@ -1,0 +1,192 @@
+{
+  "nowIso": "2026-12-30T09:00:00.000Z",
+  "timezone": "Europe/Moscow",
+  "note": "Фиксированное время: 2026-12-30 12:00 Europe/Moscow (среда). Изолированный live dry-run ТОЛЬКО ручки reminder.create (propose + validateDraft), без VoiceRun/ValidationRun/Router и без записи в БД.",
+  "cases": [
+    {
+      "id": "RC01",
+      "title": "Уверенный матч 1 задачи + точное время (create)",
+      "textAfter": "Напомни про медиаплан ЭДАС завтра в 11:00",
+      "candidates": [
+        {
+          "id": "11111111-1111-4111-8111-111111111101",
+          "projectId": "3958a432-7b01-49b5-955c-6447be9f0001",
+          "projectName": "ЭДАС",
+          "parentProjectId": "3958a432-7b01-49b5-955c-6447be9f80d2",
+          "parentProjectName": "Бизнес и маркетинговая деятельность / Extract",
+          "title": "Согласовать медиаплан ЭДАС на 2027 год",
+          "description": "Проверить прогноз эффективности",
+          "assignee": null,
+          "dueDate": "2027-01-05",
+          "dueTime": "15:00",
+          "status": "IN_PROGRESS",
+          "score": 0.038,
+          "searchSource": "hybrid",
+          "existingReminder": null
+        },
+        {
+          "id": "11111111-1111-4111-8111-111111111102",
+          "projectId": "29a30f3f-51af-4190-9694-b84b9e4851e5",
+          "projectName": "Движение «Здоровье Здоровых» (ДвиЗЗ)",
+          "parentProjectId": null,
+          "parentProjectName": null,
+          "title": "Подписать протокол оргкомитета",
+          "description": null,
+          "assignee": "секретарь",
+          "dueDate": "2027-01-03",
+          "dueTime": null,
+          "status": "IN_PROGRESS",
+          "score": 0.012,
+          "searchSource": "vector",
+          "existingReminder": null
+        }
+      ],
+      "expect": {
+        "status": "PENDING",
+        "taskId": "11111111-1111-4111-8111-111111111101",
+        "operation": "create",
+        "usedDefaultTime": false,
+        "remindAtMsk": "2026-12-31 11:00"
+      }
+    },
+    {
+      "id": "RC02",
+      "title": "Замена существующего PENDING-напоминания (replace)",
+      "textAfter": "Перенеси напоминание по уставу АНО на пятницу в 14:00",
+      "candidates": [
+        {
+          "id": "22222222-2222-4222-8222-222222222201",
+          "projectId": "29a30f3f-51af-4190-9694-b84b9e4851e5",
+          "projectName": "Движение «Здоровье Здоровых» (ДвиЗЗ)",
+          "parentProjectId": null,
+          "parentProjectName": null,
+          "title": "Согласовать устав АНО с юристом",
+          "description": "Подготовить правки перед нотариусом",
+          "assignee": "юрист",
+          "dueDate": "2027-01-04",
+          "dueTime": "18:00",
+          "status": "IN_PROGRESS",
+          "score": 0.039,
+          "searchSource": "hybrid",
+          "existingReminder": {
+            "id": "rem-ano-old-1",
+            "kind": "CUSTOM",
+            "remindAtIso": "2026-12-31T07:00:00.000Z",
+            "isApproximate": false
+          }
+        },
+        {
+          "id": "22222222-2222-4222-8222-222222222202",
+          "projectId": "9a436f35-0748-4a2e-a0c2-2e649406ca5b",
+          "projectName": "Ремонт",
+          "parentProjectId": null,
+          "parentProjectName": null,
+          "title": "Купить керамогранит для прихожей",
+          "description": null,
+          "assignee": null,
+          "dueDate": "2027-01-02",
+          "dueTime": null,
+          "status": "IN_PROGRESS",
+          "score": 0.009,
+          "searchSource": "text",
+          "existingReminder": null
+        }
+      ],
+      "expect": {
+        "status": "PENDING",
+        "taskId": "22222222-2222-4222-8222-222222222201",
+        "operation": "replace",
+        "existingReminderId": "rem-ano-old-1",
+        "usedDefaultTime": false,
+        "remindAtMsk": "2027-01-01 14:00"
+      }
+    },
+    {
+      "id": "RC03",
+      "title": "Уверенный матч БЕЗ времени напоминания (дефолт -2 ч от срока)",
+      "textAfter": "Напомни о задаче по смете электрики",
+      "candidates": [
+        {
+          "id": "33333333-3333-4333-8333-333333333301",
+          "projectId": "9a436f35-0748-4a2e-a0c2-2e649406ca5b",
+          "projectName": "Ремонт",
+          "parentProjectId": null,
+          "parentProjectName": null,
+          "title": "Проверить смету по черновой электрике",
+          "description": "Прислать замечания прорабу",
+          "assignee": "прораб",
+          "dueDate": "2026-12-31",
+          "dueTime": "16:00",
+          "status": "IN_PROGRESS",
+          "score": 0.037,
+          "searchSource": "hybrid",
+          "existingReminder": null
+        }
+      ],
+      "expect": {
+        "status": "PENDING",
+        "taskId": "33333333-3333-4333-8333-333333333301",
+        "operation": "create",
+        "usedDefaultTime": true,
+        "remindAtMsk": "2026-12-31 14:00",
+        "isApproximate": false
+      }
+    },
+    {
+      "id": "RC04",
+      "title": "Неоднозначность: 2 похожие задачи со словом «счёт»",
+      "textAfter": "Напомни оплатить счёт завтра в 10:00",
+      "candidates": [
+        {
+          "id": "44444444-4444-4444-8444-444444444401",
+          "projectId": "9a436f35-0748-4a2e-a0c2-2e649406ca5b",
+          "projectName": "Ремонт",
+          "parentProjectId": null,
+          "parentProjectName": null,
+          "title": "Оплатить счёт за плитку",
+          "description": "Поставщик Керамика-Про",
+          "assignee": null,
+          "dueDate": "2027-01-02",
+          "dueTime": null,
+          "status": "IN_PROGRESS",
+          "score": 0.034,
+          "searchSource": "hybrid",
+          "existingReminder": null
+        },
+        {
+          "id": "44444444-4444-4444-8444-444444444402",
+          "projectId": "3958a432-7b01-49b5-955c-6447be9f80d2",
+          "projectName": "Бизнес и маркетинговая деятельность / Extract",
+          "parentProjectId": null,
+          "parentProjectName": null,
+          "title": "Оплатить счёт подрядчику по дизайну",
+          "description": "ИП Соколова, макеты",
+          "assignee": null,
+          "dueDate": "2027-01-02",
+          "dueTime": null,
+          "status": "IN_PROGRESS",
+          "score": 0.033,
+          "searchSource": "hybrid",
+          "existingReminder": null
+        }
+      ],
+      "expect": {
+        "status": "NEEDS_CLARIFICATION",
+        "taskId": null,
+        "minCandidates": 2
+      }
+    },
+    {
+      "id": "RC05",
+      "title": "Пустой список кандидатов (задача не найдена)",
+      "textAfter": "Напомни про полёт на Марс завтра в 10:00",
+      "candidates": [],
+      "expect": {
+        "status": "NEEDS_CLARIFICATION",
+        "taskId": null,
+        "minCandidates": 0,
+        "maxCandidates": 0
+      }
+    }
+  ]
+}

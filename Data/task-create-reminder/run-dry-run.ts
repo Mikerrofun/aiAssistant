@@ -402,7 +402,8 @@ async function main() {
         deps,
       );
 
-      const payload = command.proposal?.payload ?? null;
+      const payload =
+        command.proposal?.actionType === "task.create" ? command.proposal.payload : null;
       const draftReminder = (payload?.reminder ?? null) as ReminderDraft | null;
       const computed = payload
         ? computeRemindAt({
