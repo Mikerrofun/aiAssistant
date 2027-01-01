@@ -97,7 +97,10 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
   const projects = useProjectStore((state) => state.projects);
   const syncProjects = useProjectStore((state) => state.syncProjects);
   const invalidateProjectsSyncMeta = useProjectStore((state) => state.invalidateSyncMeta);
+  const tasks = useTaskStore((state) => state.tasks);
+  const syncTasks = useTaskStore((state) => state.syncTasks);
   const upsertCreatedTask = useTaskStore((state) => state.upsertCreatedTask);
+  const setTaskReminders = useTaskStore((state) => state.setTaskReminders);
   const invalidateTasksSyncMeta = useTaskStore((state) => state.invalidateSyncMeta);
   const logAudit = useAuditStore((state) => state.log);
 
@@ -294,6 +297,25 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
     }
   };
 
+  const handleQuickSelectTask = async (actionId: string, taskId: string) => {
+    clearActionError(actionId);
+    try {
+      await patchPendingAction(actionId, { taskId });
+    } catch (caught) {
+      setActionErrors((prev) => ({
+        ...prev,
+        [actionId]: caught instanceof Error ? caught.message : "Не удалось выбрать задачу",
+      }));
+    }
+  };
+
+  const handleOpenEditAction = (action: PendingAction) => {
+    if (action.actionType === "reminder.create") {
+      void syncTasks();
+    }
+    setEditingAction(action);
+  };
+
   const handleSaveDraft = async (actionId: string, patch: PatchPendingActionInput) => {
     clearActionError(actionId);
     await patchPendingAction(actionId, patch);
@@ -309,6 +331,16 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
           category: "TASK",
           title: "Задача подтверждена и создана",
           detail: `«${result.createdEntity.title}»`,
+        });
+      } else if (result.createdReminder) {
+        setTaskReminders(result.createdReminder.taskId, result.createdReminder.reminders);
+        invalidateTasksSyncMeta();
+        logAudit({
+          category: "TASK",
+          title: result.createdReminder.replacedReminderId
+            ? "Напоминание заменено"
+            : "Напоминание установлено",
+          detail: `«${result.createdReminder.taskTitle}»`,
         });
       } else {
         invalidateTasksSyncMeta();
@@ -326,10 +358,17 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
     clearActionError(action.id);
     try {
       await cancelPendingAction(action.id);
+      const title =
+        action.actionType === "reminder.create"
+          ? action.payload.taskTitle
+          : action.payload.title;
       logAudit({
         category: "TASK",
-        title: "Черновик задачи отменён",
-        detail: action.payload.title ? `«${action.payload.title}»` : "Без названия",
+        title:
+          action.actionType === "reminder.create"
+            ? "Черновик напоминания отменён"
+            : "Черновик задачи отменён",
+        detail: title ? `«${title}»` : "Без названия",
         outcome: "CANCELLED",
       });
     } catch (caught) {
@@ -533,7 +572,13 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
             >
               <CheckCircle2 className="mt-0.5 size-4.5 shrink-0 text-success" aria-hidden="true" />
               <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-semibold text-foreground">Задача создана</p>
+                <p className="text-[13px] font-semibold text-foreground">
+                  {notice.kind === "reminder"
+                    ? notice.replaced
+                      ? "Напоминание заменено"
+                      : "Напоминание установлено"
+                    : "Задача создана"}
+                </p>
                 <p className="mt-0.5 text-[13px] text-foreground text-pretty">«{notice.title}»</p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[12px] font-semibold">
                   <Link href={`/tasks/${notice.taskId}`} className="text-primary hover:underline">
@@ -580,11 +625,12 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
               busy={Boolean(busyPendingIds[action.id])}
               error={actionErrors[action.id]}
               onConfirm={() => void handleConfirmAction(action)}
-              onEdit={() => setEditingAction(action)}
+              onEdit={() => handleOpenEditAction(action)}
               onCancel={() => void handleCancelAction(action)}
               onQuickSelectProject={(projectId) =>
                 void handleQuickSelectProject(action.id, projectId)
               }
+              onQuickSelectTask={(taskId) => void handleQuickSelectTask(action.id, taskId)}
               onDismissExpired={() => dismissExpiredPending(action.id)}
             />
           ))}
@@ -693,6 +739,7 @@ export function AgentPage({ initialRunId }: { initialRunId?: string }) {
       <PendingActionEditSheet
         action={editingAction}
         projects={projects}
+        tasks={tasks}
         open={editingAction !== null}
         onClose={() => setEditingAction(null)}
         onSave={handleSaveDraft}

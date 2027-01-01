@@ -62,6 +62,62 @@ function mergePipelineStats(
   return Object.keys(merged).length > 0 ? merged : null;
 }
 
+function buildAssistantContextMetadata(commandRun: CommandRunResult): {
+  projectId: string | null;
+  userContextMetadata: Record<string, unknown>;
+  assistantContextMetadata?: Record<string, unknown>;
+} {
+  const proposal = commandRun.proposal;
+  const projectId = proposal?.payload.projectId ?? commandRun.router.projectId;
+
+  if (!proposal) {
+    return {
+      projectId,
+      userContextMetadata: {
+        intent: commandRun.intent,
+        projectId,
+      },
+    };
+  }
+
+  if (proposal.actionType === "reminder.create") {
+    const metadata: Record<string, unknown> = {
+      intent: commandRun.intent,
+      actionType: proposal.actionType,
+      status: proposal.status,
+      projectId,
+      taskId: proposal.payload.taskId,
+      operation: proposal.payload.operation,
+      ...(proposal.payload.existingReminderId
+        ? { existingReminderId: proposal.payload.existingReminderId }
+        : {}),
+    };
+    return {
+      projectId,
+      userContextMetadata: {
+        intent: commandRun.intent,
+        projectId,
+        taskId: proposal.payload.taskId,
+      },
+      assistantContextMetadata: metadata,
+    };
+  }
+
+  return {
+    projectId,
+    userContextMetadata: {
+      intent: commandRun.intent,
+      projectId,
+    },
+    assistantContextMetadata: {
+      intent: commandRun.intent,
+      actionType: proposal.actionType,
+      status: proposal.status,
+      projectId,
+    },
+  };
+}
+
 async function executeAssistantRun(
   assistant: Assistant,
   runId: string,
@@ -194,6 +250,7 @@ async function executeAssistantRun(
   const finalPipelineStats = mergePipelineStats(validationPipelineStats, commandRun.pipelineStats);
 
   try {
+    const contextMeta = buildAssistantContextMetadata(commandRun);
     const { createdAt, pendingActionId } = await finalizeAssistantRun({
       assistantId: assistant.id,
       runId,
@@ -201,8 +258,10 @@ async function executeAssistantRun(
       costs: finalCosts,
       pipelineStats: finalPipelineStats,
       intent: commandRun.intent,
-      projectId: commandRun.proposal?.payload.projectId ?? commandRun.router.projectId,
+      projectId: contextMeta.projectId,
       proposal: commandRun.proposal,
+      userContextMetadata: contextMeta.userContextMetadata,
+      assistantContextMetadata: contextMeta.assistantContextMetadata,
     });
 
     return {

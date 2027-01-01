@@ -1,5 +1,6 @@
 import {
   BASE_CASES,
+  MODEL_CATALOG,
   MODEL_PROVIDERS,
   resolveProviderBaseUrl,
   type ModelDefinition,
@@ -145,4 +146,27 @@ export function getLlmConfigForModel(
 
 export function getLlmConfig(): LlmConfig {
   return getLlmConfigForModel(BASE_CASES.transcriptStep.models[0]);
+}
+
+export type EmbeddingConfig = {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  dimensions: number;
+  timeoutMs: number;
+  retryAttempts: number;
+};
+
+export const TASK_EMBEDDING_DIMENSIONS = 4096;
+
+export function getEmbeddingConfig(): EmbeddingConfig {
+  return {
+    baseUrl: requireProviderBaseUrl("openrouter"),
+    // Dedicated key (exact env name with single "D") isolates embedding billing/limits from OPENROUTER_API_KEY.
+    apiKey: requireEnv("OPENROUTER_EMBEDING_KEY"),
+    model: MODEL_CATALOG["qwen/qwen3-embedding-8b"].id,
+    dimensions: TASK_EMBEDDING_DIMENSIONS,
+    timeoutMs: Math.max(1, Math.floor(optionalNumber("EMBEDDING_TIMEOUT_MS", 15_000))),
+    retryAttempts: Math.max(1, Math.floor(optionalNumber("EMBEDDING_RETRY_ATTEMPTS", 2))),
+  };
 }

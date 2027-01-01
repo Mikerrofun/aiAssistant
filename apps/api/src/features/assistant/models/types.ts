@@ -18,7 +18,8 @@ export type AssistantStageKey =
   | "speechToText"
   | "validationRun"
   | "commandRouter"
-  | "taskCreate";
+  | "taskCreate"
+  | "reminderCreate";
 
 export type AssistantCostBreakdown = Partial<Record<AssistantStageKey, number | null>>;
 

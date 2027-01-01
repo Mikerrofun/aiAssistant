@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   AlertTriangle,
   ArrowRight,
@@ -17,6 +18,8 @@ import {
 import {
   MISSING_FIELD_LABELS,
   type PendingAction,
+  type ReminderCreatePendingAction,
+  type TaskCreatePendingAction,
   type TaskMissingField,
 } from "@/entities/pending-action/model/types";
 import {
@@ -34,7 +37,268 @@ function isExpiredAction(action: PendingAction): boolean {
   return Date.parse(action.expiresAt) <= Date.now();
 }
 
-export function PendingActionCard({
+function ReminderActionCard({
+  action,
+  busy,
+  error,
+  onConfirm,
+  onEdit,
+  onCancel,
+  onQuickSelectTask,
+  onDismissExpired,
+}: {
+  action: ReminderCreatePendingAction;
+  busy: boolean;
+  error?: string | null;
+  onConfirm: () => void;
+  onEdit: (cardElement?: HTMLElement | null) => void;
+  onCancel: () => void;
+  onQuickSelectTask?: (taskId: string) => void;
+  onDismissExpired: () => void;
+}) {
+  const payload = action.payload;
+  const expired = isExpiredAction(action);
+  const needsClarification = !expired && (action.status === "NEEDS_CLARIFICATION" || !payload.taskId);
+  const taskCandidates = action.candidates.filter((c) => c.kind === "target_task");
+  const isReplace = payload.operation === "replace" && Boolean(payload.existingRemindAt);
+
+  const projectDisplay = payload.projectName
+    ? payload.parentProjectName
+      ? `${payload.parentProjectName} · ${payload.projectName}`
+      : payload.projectName
+    : null;
+
+  const newRemindTimeLabel = payload.resolvedRemindAt
+    ? formatReminderShortDateTime(payload.resolvedRemindAt)
+    : null;
+  const oldRemindTimeLabel = payload.existingRemindAt
+    ? formatReminderShortDateTime(payload.existingRemindAt)
+    : null;
+
+  const handleEditClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const cardEl = event.currentTarget.closest("[data-pending-action-card]") as HTMLElement | null;
+    cardEl?.scrollIntoView({ behavior: "smooth", block: "start" });
+    onEdit(cardEl);
+  };
+
+  return (
+    <Card
+      data-pending-action-card={action.id}
+      className={
+        expired
+          ? "scroll-mt-4 space-y-3 border-border bg-secondary/40 p-4 opacity-85"
+          : needsClarification
+            ? "scroll-mt-4 space-y-3 border-amber-300/80 bg-card p-4"
+            : isReplace
+              ? "scroll-mt-4 space-y-3 border-amber-300/80 bg-card p-4"
+              : "scroll-mt-4 space-y-3 border-primary/25 bg-card p-4"
+      }
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {expired ? (
+            <Chip tone="neutral">Срок действия истёк</Chip>
+          ) : needsClarification ? (
+            <Chip tone="outline" className="border-amber-300 bg-amber-50 text-amber-800">
+              Нужно уточнить
+            </Chip>
+          ) : isReplace ? (
+            <Chip tone="outline" className="border-amber-300 bg-amber-50 text-amber-900">
+              Замена напоминания
+            </Chip>
+          ) : (
+            <Chip tone="primary">Напоминание</Chip>
+          )}
+        </div>
+        {expired ? (
+          <button
+            type="button"
+            onClick={onDismissExpired}
+            aria-label="Скрыть просроченное действие"
+            className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+
+      {needsClarification ? (
+        <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2.5 text-[13px] text-amber-950">
+          <p className="font-medium leading-snug">
+            {action.clarificationQuestion || "Уточните, к какой задаче поставить напоминание."}
+          </p>
+        </div>
+      ) : null}
+
+      <div className="space-y-2">
+        {payload.taskId && payload.taskTitle ? (
+          <h3 className="font-display text-[16px] font-bold leading-snug text-foreground text-pretty">
+            <Link
+              href={`/tasks/${payload.taskId}`}
+              className="transition-colors hover:text-primary hover:underline"
+            >
+              {payload.taskTitle}
+            </Link>
+          </h3>
+        ) : (
+          <h3 className="font-display text-[16px] font-bold leading-snug text-foreground">
+            <button
+              type="button"
+              onClick={handleEditClick}
+              className="text-left text-amber-700 underline decoration-dashed underline-offset-2"
+            >
+              Выберите задачу для напоминания
+            </button>
+          </h3>
+        )}
+
+        {(projectDisplay || payload.taskDueDate) ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted-foreground">
+            {projectDisplay ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Folder className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                <span className="font-medium text-foreground">{projectDisplay}</span>
+              </span>
+            ) : null}
+            {payload.taskDueDate ? (
+              <span className="inline-flex items-center gap-1.5">
+                <CalendarDays className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                <span className="font-medium text-foreground">
+                  {formatLongDate(payload.taskDueDate)}
+                  {payload.taskDueTime ? ` · ${payload.taskDueTime}` : ""}
+                </span>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        {isReplace && oldRemindTimeLabel && newRemindTimeLabel ? (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/75 px-3 py-2 text-[12px] text-amber-950">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+            <div className="min-w-0 leading-snug">
+              <p className="font-semibold">Существующее напоминание будет заменено</p>
+              <p className="mt-0.5 text-amber-900">
+                {oldRemindTimeLabel} → {newRemindTimeLabel}
+                {payload.isApproximate ? " (~)" : ""}
+              </p>
+            </div>
+          </div>
+        ) : newRemindTimeLabel ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Chip
+              tone="outline"
+              className="border-primary/25 bg-primary-soft/40 text-primary-soft-foreground"
+            >
+              <Bell className="size-3" aria-hidden="true" />
+              {[
+                `Напоминание: ${newRemindTimeLabel}`,
+                payload.reminder && payload.reminder.kind !== "NONE"
+                  ? REMINDER_KIND_LABELS[payload.reminder.kind]
+                  : null,
+                payload.isApproximate ? "приблизительно" : null,
+                payload.usedDefaultTime ? "по умолчанию" : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Chip>
+          </div>
+        ) : null}
+      </div>
+
+      {!expired && !payload.taskId && taskCandidates.length > 0 ? (
+        <div className="space-y-1.5">
+          <p className="text-[12px] font-medium text-muted-foreground">
+            Подходящие задачи:
+          </p>
+          <div className="space-y-1.5">
+            {taskCandidates.map((candidate) => {
+              const candProject = candidate.parentProjectName
+                ? `${candidate.parentProjectName} · ${candidate.projectName}`
+                : candidate.projectName;
+              return (
+                <button
+                  key={candidate.taskId}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onQuickSelectTask?.(candidate.taskId)}
+                  className="flex w-full flex-col items-start gap-0.5 rounded-xl border border-primary/25 bg-primary-soft/45 px-3 py-2 text-left transition-colors hover:bg-primary-soft disabled:opacity-50"
+                >
+                  <span className="text-[13px] font-semibold text-foreground">
+                    {candidate.title}
+                  </span>
+                  <span className="text-[12px] text-muted-foreground">
+                    {[
+                      candProject,
+                      candidate.dueDate
+                        ? `срок: ${formatLongDate(candidate.dueDate)}${candidate.dueTime ? ` · ${candidate.dueTime}` : ""}`
+                        : null,
+                      candidate.existingRemindAt
+                        ? `есть напоминание: ${formatReminderShortDateTime(candidate.existingRemindAt)}`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {error ? (
+        <p role="alert" className="text-[12px] font-medium text-destructive">
+          {error}
+        </p>
+      ) : null}
+
+      {expired ? (
+        <div className="flex items-center justify-between gap-2 pt-1 text-[12px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <Clock className="size-3.5" aria-hidden="true" />
+            Действие старше 12 часов
+          </span>
+          <Button size="sm" variant="secondary" onClick={onDismissExpired}>
+            Скрыть
+          </Button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 pt-1">
+          <Button
+            size="sm"
+            variant="primary"
+            className="flex-1"
+            disabled={busy || needsClarification}
+            onClick={onConfirm}
+          >
+            {busy ? (
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Check className="size-4" aria-hidden="true" />
+            )}
+            {isReplace ? "Заменить" : "Подтвердить"}
+          </Button>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={handleEditClick}>
+            <Pencil className="size-3.5" aria-hidden="true" />
+            Изменить
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={onCancel}
+            aria-label="Отменить действие"
+            className="px-2.5 text-muted-foreground hover:text-destructive"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function TaskActionCard({
   action,
   busy,
   error,
@@ -44,7 +308,7 @@ export function PendingActionCard({
   onQuickSelectProject,
   onDismissExpired,
 }: {
-  action: PendingAction;
+  action: TaskCreatePendingAction;
   busy: boolean;
   error?: string | null;
   onConfirm: () => void;
@@ -336,5 +600,55 @@ export function PendingActionCard({
         </div>
       )}
     </Card>
+  );
+}
+
+export function PendingActionCard({
+  action,
+  busy,
+  error,
+  onConfirm,
+  onEdit,
+  onCancel,
+  onQuickSelectProject,
+  onQuickSelectTask,
+  onDismissExpired,
+}: {
+  action: PendingAction;
+  busy: boolean;
+  error?: string | null;
+  onConfirm: () => void;
+  onEdit: (cardElement?: HTMLElement | null) => void;
+  onCancel: () => void;
+  onQuickSelectProject: (projectId: string) => void;
+  onQuickSelectTask?: (taskId: string) => void;
+  onDismissExpired: () => void;
+}) {
+  if (action.actionType === "reminder.create") {
+    return (
+      <ReminderActionCard
+        action={action}
+        busy={busy}
+        error={error}
+        onConfirm={onConfirm}
+        onEdit={onEdit}
+        onCancel={onCancel}
+        onQuickSelectTask={onQuickSelectTask}
+        onDismissExpired={onDismissExpired}
+      />
+    );
+  }
+
+  return (
+    <TaskActionCard
+      action={action}
+      busy={busy}
+      error={error}
+      onConfirm={onConfirm}
+      onEdit={onEdit}
+      onCancel={onCancel}
+      onQuickSelectProject={onQuickSelectProject}
+      onDismissExpired={onDismissExpired}
+    />
   );
 }

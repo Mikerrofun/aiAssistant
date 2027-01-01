@@ -1,9 +1,12 @@
+import { DAY_BEFORE_TODAY_FALLBACK_HOURS } from "@/entities/reminder/model/config";
+import { TASK_SEARCH_CANDIDATES_LIMIT } from "@/entities/task/model/config";
 import type { LlmConfigOverrides } from "@/integrations/llm/config";
 
 export const COMMAND_PROMPT_NAMES = {
   router: "assistant_router",
   handlersBase: "agent_handlers_base",
   taskCreate: "agent_task_create",
+  reminderCreate: "agent_reminder_create",
   reminderRules: "agent_reminder_rules",
 } as const;
 
@@ -18,6 +21,10 @@ export const DUPLICATE_WARNING_MAX = 3;
 // High similarity floor so warnings only trigger on near-exact duplicate tasks.
 export const SIMILAR_TASK_MIN_SCORE = 0.55;
 export const NEAR_DATE_WINDOW_DAYS = 2;
+
+export const REMINDER_CANDIDATES_LIMIT = TASK_SEARCH_CANDIDATES_LIMIT;
+export const REMINDER_CLARIFICATION_CANDIDATES_MAX = 5;
+export const REMINDER_DEFAULT_HOURS = DAY_BEFORE_TODAY_FALLBACK_HOURS;
 
 export const COMMAND_JSON_MAX_ATTEMPTS = 2;
 
@@ -34,6 +41,16 @@ export const ROUTER_LLM_OVERRIDES: LlmConfigOverrides = {
 export const TASK_CREATE_LLM_OVERRIDES: LlmConfigOverrides = {
   temperature: 0,
   maxTokens: 1536,
+  ttftTimeoutMs: 15_000,
+  idleTimeoutMs: 15_000,
+  retryAttempts: 2,
+  jsonMode: "json_object",
+  reasoningEffort: "none",
+};
+
+export const REMINDER_CREATE_LLM_OVERRIDES: LlmConfigOverrides = {
+  temperature: 0,
+  maxTokens: 1024,
   ttftTimeoutMs: 15_000,
   idleTimeoutMs: 15_000,
   retryAttempts: 2,

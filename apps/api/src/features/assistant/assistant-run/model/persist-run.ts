@@ -98,7 +98,7 @@ export async function finalizeAssistantRun(
         role: "USER",
         text: input.textAfter,
         pendingActionId,
-        metadata: {
+        metadata: input.userContextMetadata ?? {
           intent: input.intent,
           projectId: input.projectId,
         },
@@ -111,7 +111,7 @@ export async function finalizeAssistantRun(
           role: "ASSISTANT",
           text: input.proposal.assistantSummary,
           pendingActionId,
-          metadata: {
+          metadata: input.assistantContextMetadata ?? {
             intent: input.intent,
             actionType: input.proposal.actionType,
             status: input.proposal.status,

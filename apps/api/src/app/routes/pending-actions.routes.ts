@@ -4,12 +4,18 @@ import { z } from "zod";
 import { pendingActionsRepository } from "@/entities/pending-action/api/pending-actions.repository";
 import type {
   PendingActionStatus,
+  ReminderCreatePayload,
   TaskCreatePayload,
 } from "@/entities/pending-action/model/types";
 import { projectsRepository } from "@/entities/project/api/projects.repository";
+import { remindersRepository } from "@/entities/reminder/api/reminders.repository";
+import { tasksRepository } from "@/entities/task/api/tasks.repository";
 import { userSettingsRepository } from "@/entities/user-settings/api/user-settings.repository";
 import { getMainAssistantOrThrow } from "@/features/assistant/assistant-run/model/process-run";
-import { revalidateManualTaskDraft } from "@/features/assistant/command-run";
+import {
+  revalidateManualReminderDraft,
+  revalidateManualTaskDraft,
+} from "@/features/assistant/command-run";
 import { getDb } from "@/shared/db/client";
 import { pendingActions } from "@/shared/db/schema";
 import { AppError } from "@/shared/lib/errors";
@@ -42,6 +48,7 @@ const patchPendingActionSchema = z.object({
   title: z.string().nullable().optional(),
   description: z.string().nullable().optional(),
   projectId: z.string().uuid("Некорректный проект").nullable().optional(),
+  taskId: z.string().uuid("Некорректная задача").nullable().optional(),
   owner: z.string().nullable().optional(),
   assignee: z.string().nullable().optional(),
   nextStep: z.string().nullable().optional(),
@@ -157,7 +164,56 @@ export function registerPendingActionsRoutes(app: FastifyInstance): void {
       );
     }
 
-    if (existing.actionType !== "task.create") {
+    let draftUpdate: {
+      payload: Record<string, unknown>;
+      status: "PENDING" | "NEEDS_CLARIFICATION";
+      candidates: typeof existing.candidates;
+      clarificationQuestion: string | null;
+    };
+
+    if (existing.actionType === "task.create") {
+      const [activeProjects, timezone] = await Promise.all([
+        projectsRepository.listActiveForRouting(),
+        userSettingsRepository.getTimezone(),
+      ]);
+      draftUpdate = revalidateManualTaskDraft({
+        currentPayload: existing.payload as unknown as TaskCreatePayload,
+        patch: parsed.data,
+        projects: activeProjects,
+        currentCandidates: existing.candidates,
+        timezone,
+      });
+    } else if (existing.actionType === "reminder.create") {
+      const currentPayload = existing.payload as unknown as ReminderCreatePayload;
+      const targetTaskId =
+        parsed.data.taskId !== undefined ? parsed.data.taskId : currentPayload.taskId;
+      const timezone = await userSettingsRepository.getTimezone();
+
+      const resolvedTask = targetTaskId
+        ? await tasksRepository.findActiveTaskWithProjectById(targetTaskId, db)
+        : null;
+      const pendingByTask = resolvedTask
+        ? await remindersRepository.listPendingByTaskIds([resolvedTask.id], db)
+        : new Map();
+      const existingReminder = resolvedTask
+        ? ((pendingByTask.get(resolvedTask.id) ?? []).find(
+            (reminder: { kind: string }) => reminder.kind !== "OVERDUE_3_DAYS",
+          ) ?? null)
+        : null;
+
+      draftUpdate = revalidateManualReminderDraft({
+        currentPayload,
+        patch: {
+          taskId: parsed.data.taskId,
+          reminder: parsed.data.reminder,
+        },
+        resolvedTask,
+        existingReminder,
+        currentCandidates: existing.candidates,
+        now,
+        timezone,
+      });
+    } else {
       throw new AppError(
         "unsupported_action_type",
         400,
@@ -165,24 +221,7 @@ export function registerPendingActionsRoutes(app: FastifyInstance): void {
       );
     }
 
-    const [activeProjects, timezone] = await Promise.all([
-      projectsRepository.listActiveForRouting(),
-      userSettingsRepository.getTimezone(),
-    ]);
-    const validated = revalidateManualTaskDraft({
-      currentPayload: existing.payload as unknown as TaskCreatePayload,
-      patch: parsed.data,
-      projects: activeProjects,
-      currentCandidates: existing.candidates,
-      timezone,
-    });
-
-    const updated = await pendingActionsRepository.updateDraft(db, existing.id, {
-      payload: validated.payload,
-      status: validated.status,
-      candidates: validated.candidates,
-      clarificationQuestion: validated.clarificationQuestion,
-    });
+    const updated = await pendingActionsRepository.updateDraft(db, existing.id, draftUpdate);
 
     if (!updated) {
       throw new AppError(
@@ -207,6 +246,15 @@ export function registerPendingActionsRoutes(app: FastifyInstance): void {
         ? {
             ...result.createdEntity,
             reminders: result.createdEntity.reminders.map(serializeReminder),
+          }
+        : null,
+      createdReminder: result.createdReminder
+        ? {
+            reminder: serializeReminder(result.createdReminder.reminder),
+            taskId: result.createdReminder.taskId,
+            taskTitle: result.createdReminder.taskTitle,
+            replacedReminderId: result.createdReminder.replacedReminderId,
+            reminders: result.createdReminder.reminders.map(serializeReminder),
           }
         : null,
     });

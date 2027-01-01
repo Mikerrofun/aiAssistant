@@ -49,6 +49,63 @@ export type FindSimilarTasksInput = {
   minTrgmSimilarity?: number;
 };
 
+export type TaskSearchMode = "candidates" | "duplicates";
+
+export type TaskSearchSource = "hybrid" | "vector" | "text";
+
+export type TaskSearchResult = {
+  id: string;
+  projectId: string;
+  projectName: string;
+  parentProjectId: string | null;
+  parentProjectName: string | null;
+  title: string;
+  description: string | null;
+  assignee: string | null;
+  dueDate: string | null;
+  dueTime: string | null;
+  status: TaskStatus;
+  score: number;
+  searchSource: TaskSearchSource;
+};
+
+export type TaskEmbeddingSourceRecord = {
+  id: string;
+  projectId: string;
+  projectName: string;
+  parentProjectId: string | null;
+  parentProjectName: string | null;
+  title: string;
+  description: string | null;
+  assignee: string | null;
+  embeddingModel: string | null;
+  embeddingContentHash: string | null;
+  hasEmbedding: boolean;
+};
+
+export type TaskEmbeddingBackfillResult = {
+  attempted: number;
+  updated: number;
+  failed: boolean;
+  error?: string;
+};
+
+export type SearchActiveTasksInput = {
+  query: string;
+  mode: TaskSearchMode;
+  projectId?: string | null;
+  projectIds?: readonly string[];
+  projectCandidateIds?: readonly string[];
+  limit?: number;
+  minTrgmSimilarity?: number;
+};
+
+export type SearchActiveTasksResult = {
+  items: TaskSearchResult[];
+  usedVectorSearch: boolean;
+  backfill: TaskEmbeddingBackfillResult;
+};
+
 export type ListTasksFilter = {
   projectId?: string;
   includeSubprojects?: boolean;
