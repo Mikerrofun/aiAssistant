@@ -13,6 +13,8 @@ import type {
 
 export interface ConfirmedTaskNotice {
   pendingActionId: string;
+  kind?: "task" | "reminder";
+  replaced?: boolean;
   taskId: string;
   title: string;
   projectId: string | null;
@@ -85,21 +87,43 @@ export const usePendingActionStore = create<PendingActionState>((set, get) => ({
     set((state) => ({ busyIds: { ...state.busyIds, [id]: true } }));
     try {
       const response = await confirmPendingActionApi(id);
+      const action = response.pendingAction;
       const task = response.createdEntity;
-      const payload = response.pendingAction.payload;
+      const createdReminder = response.createdReminder ?? null;
+      let notice: ConfirmedTaskNotice | null = null;
+
+      if (task) {
+        const payload = action.payload;
+        notice = {
+          pendingActionId: id,
+          kind: "task",
+          taskId: task.id,
+          title: task.title,
+          projectId: task.projectId,
+          projectName: payload.parentProjectName
+            ? `${payload.parentProjectName} · ${payload.projectName ?? ""}`
+            : payload.projectName,
+        };
+      } else if (createdReminder) {
+        const payload = action.payload;
+        notice = {
+          pendingActionId: id,
+          kind: "reminder",
+          replaced: Boolean(createdReminder.replacedReminderId),
+          taskId: createdReminder.taskId,
+          title: createdReminder.taskTitle,
+          projectId: payload.projectId,
+          projectName: payload.parentProjectName
+            ? `${payload.parentProjectName} · ${payload.projectName ?? ""}`
+            : payload.projectName,
+        };
+      }
+
       set((state) => ({
         items: state.items.filter((item) => item.id !== id),
-        confirmedNotices: task
+        confirmedNotices: notice
           ? [
-              {
-                pendingActionId: id,
-                taskId: task.id,
-                title: task.title,
-                projectId: task.projectId,
-                projectName: payload.parentProjectName
-                  ? `${payload.parentProjectName} · ${payload.projectName ?? ""}`
-                  : payload.projectName,
-              },
+              notice,
               ...state.confirmedNotices.filter((n) => n.pendingActionId !== id),
             ]
           : state.confirmedNotices,

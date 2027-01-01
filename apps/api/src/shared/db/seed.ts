@@ -9,6 +9,7 @@ import type { AssistantTool } from "./schema";
 
 export const ASSISTANT_TOOLS: AssistantTool[] = [
   { name: "task.create", description: "Создать одну или несколько задач" },
+  { name: "reminder.create", description: "Добавить или заменить напоминание для существующей задачи" },
   { name: "task.update", description: "Изменить существующую задачу" },
   { name: "task.complete", description: "Отметить задачу выполненной" },
   { name: "task.cancel", description: "Отменить задачу" },
@@ -46,6 +47,11 @@ export const AGENT_HANDLERS_BASE_PROMPT_PATH = resolve(
 export const AGENT_TASK_CREATE_PROMPT_PATH = resolve(
   here,
   "../../../../../docs/Prompt/AgentTaskCreate.md",
+);
+
+export const AGENT_REMINDER_CREATE_PROMPT_PATH = resolve(
+  here,
+  "../../../../../docs/Prompt/AgentReminderCreate.md",
 );
 
 export const AGENT_REMINDER_RULES_PROMPT_PATH = resolve(
@@ -92,6 +98,13 @@ export function loadAgentHandlersBasePrompt(
 
 export function loadAgentTaskCreatePrompt(
   filePath: string = AGENT_TASK_CREATE_PROMPT_PATH,
+): string {
+  const markdown = readFileSync(filePath, "utf-8");
+  return extractPromptFromMarkdown(markdown, filePath);
+}
+
+export function loadAgentReminderCreatePrompt(
+  filePath: string = AGENT_REMINDER_CREATE_PROMPT_PATH,
 ): string {
   const markdown = readFileSync(filePath, "utf-8");
   return extractPromptFromMarkdown(markdown, filePath);
@@ -220,6 +233,7 @@ export async function seedDatabase(): Promise<void> {
     { name: "assistant_router", text: loadAssistantRouterPrompt() },
     { name: "agent_handlers_base", text: loadAgentHandlersBasePrompt() },
     { name: "agent_task_create", text: loadAgentTaskCreatePrompt() },
+    { name: "agent_reminder_create", text: loadAgentReminderCreatePrompt() },
     { name: "agent_reminder_rules", text: loadAgentReminderRulesPrompt() },
   ];
 

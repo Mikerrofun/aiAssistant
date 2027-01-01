@@ -13,6 +13,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  vector,
 } from "drizzle-orm/pg-core";
 import { assistantRuns } from "./assistant";
 import { users } from "./users";
@@ -116,12 +117,22 @@ export const tasks = pgTable(
     status: taskStatusEnum("status").notNull().default("IN_PROGRESS"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     isActive: boolean("is_active").notNull().default(true),
+    // pgvector HNSW caps at 2000 dims for `vector` (4000 for `halfvec`); exact cosine scan
+    // is used at 4096 dims, so only a partial B-tree index tracks missing active vectors.
+    embedding: vector("embedding", { dimensions: 4096 }),
+    embeddingModel: text("embedding_model"),
+    embeddingContentHash: text("embedding_content_hash"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("tasks_due_date_idx").on(table.dueDate, table.dueTime),
     index("tasks_project_status_idx").on(table.projectId, table.status, table.isActive),
+    index("tasks_missing_embedding_idx")
+      .on(table.id)
+      .where(
+        sql`${table.status} = 'IN_PROGRESS' AND ${table.isActive} = true AND ${table.embedding} IS NULL`,
+      ),
     index("tasks_assignee_idx")
       .on(table.assignee)
       .where(sql`${table.assignee} IS NOT NULL AND ${table.isActive} = true`),

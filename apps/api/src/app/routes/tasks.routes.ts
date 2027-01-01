@@ -3,7 +3,9 @@ import { z } from "zod";
 import { projectsRepository } from "@/entities/project/api/projects.repository";
 import { remindersRepository } from "@/entities/reminder/api/reminders.repository";
 import { normalizeReminderDraft } from "@/entities/reminder/lib/compute-remind-at";
+import { ensureTaskEmbedding } from "@/entities/task/api/task-embeddings.service";
 import { tasksRepository } from "@/entities/task/api/tasks.repository";
+import { hasTaskEmbeddingInputChanged } from "@/entities/task/lib/task-embedding-text";
 import type { TaskStatus } from "@/entities/task/model/types";
 import { userSettingsRepository } from "@/entities/user-settings/api/user-settings.repository";
 import { parseValidIsoDate, parseValidTime } from "@/features/assistant/command-run";
@@ -228,6 +230,9 @@ export function registerTasksRoutes(app: FastifyInstance): void {
       return { task: createdTask, createdReminder: appliedReminder };
     });
 
+    // Best-effort embedding calculation runs strictly after the transaction commits.
+    await ensureTaskEmbedding(task.id);
+
     return reply.status(201).send({
       task: {
         ...task,
@@ -287,8 +292,11 @@ export function registerTasksRoutes(app: FastifyInstance): void {
 
       const remindersByTask = await remindersRepository.listPendingByTaskIds([updated.id], tx);
       return {
-        ...updated,
-        reminders: (remindersByTask.get(updated.id) ?? []).map(serializeReminder),
+        shouldReembed: hasTaskEmbeddingInputChanged(existing, updated),
+        task: {
+          ...updated,
+          reminders: (remindersByTask.get(updated.id) ?? []).map(serializeReminder),
+        },
       };
     });
 
@@ -296,7 +304,11 @@ export function registerTasksRoutes(app: FastifyInstance): void {
       throw new AppError("task_not_found", 404, "Задача не найдена");
     }
 
-    return reply.send({ task: result });
+    if (result.shouldReembed) {
+      await ensureTaskEmbedding(result.task.id);
+    }
+
+    return reply.send({ task: result.task });
   });
 
   app.post("/api/tasks/:id/status", async (request, reply) => {

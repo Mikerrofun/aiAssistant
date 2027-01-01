@@ -17,7 +17,7 @@ export const RUN_STAGE_LABELS: Record<AssistantRunStage, string> = {
   stt: "Распознавание речи…",
   validation: "Очистка и проверка текста…",
   routing: "Определение проекта и действия…",
-  proposing: "Подготовка задачи…",
+  proposing: "Подготовка действия…",
   saving: "Сохранение результата…",
   done: "Готово",
 };

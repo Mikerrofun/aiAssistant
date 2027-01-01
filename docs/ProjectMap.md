@@ -1,6 +1,6 @@
 # ProjectMap — карта документации и текущего состояния проекта
 
-**Дата сверки с кодом:** 24.12.2026
+**Дата сверки с кодом:** 01.01.2027
 
 Единая карта всех `.md`-документов репозитория и краткий срез того, что уже реализовано в коде.
 
@@ -31,6 +31,9 @@
 | `README.md` (AsistantRunConnect) | [`docs/AsistantRunConnect/README.md`](AsistantRunConnect/README.md) | Актуальная | Границы и структура мини-фичи подключения `assistant_runs` к журналу действий `/settings/audit`. |
 | `AsistantRunConnect.md` | [`docs/AsistantRunConnect/feature/AsistantRunConnect.md`](AsistantRunConnect/feature/AsistantRunConnect.md) | Актуальная | Реализация эндпоинта `GET /api/assistant/runs/history`, персистентного `useAuditStore` (`localStorage`), дедупликации и ленивой дозагрузки на `/settings/audit`. |
 | `AsistantTools.md` | [`docs/assistan/AsistantTools.md`](assistan/AsistantTools.md) | Актуальная | Реестр всех 19 описанных инструментов/намерений ассистента (`ASSISTANT_TOOLS` из `seed.ts` и §5.3 `MainPlan.md`) с отметками `✅`/`❌` по фактической реализации, а также сводка существующих HTTP-ручек. |
+| `remind-create-plan.md` | [`docs/Handles/remind-create/plan/remind-create-plan.md`](Handles/remind-create/plan/remind-create-plan.md) | Неактуальная | Реализованный план ручки `reminder.create` и гибридного поиска задач (`Vector 4096 + FTS + pg_trgm + RRF`). В итоговой реализации дополнительно удалена `search_embeddings` (`0011`), `RRF k` понижен до `50`, добавлен fast-path `<= 15` задач для `mode: "candidates"`. |
+| `RemindCreate.md` | [`docs/Handles/remind-create/feature/RemindCreate.md`](Handles/remind-create/feature/RemindCreate.md) | Актуальная | Техническое описание реализованной ручки `reminder.create` (`retrieve → propose`, замена активного `PENDING` без дубля, дефолт `±2 ч`, `NEEDS_CLARIFICATION` с кандидатами `target_task`), `tasks.embedding` (`vector(4096)`, `OPENROUTER_EMBEDING_KEY`), write-path/lazy backfill, гибридного поиска (`candidates` с fast-path `<= 15` / `duplicates` с `preserveSimilarityScore`), `RRF k = 50`, диспетчеризации `PATCH`/`confirm()` и UI-карточки/редактирования в `apps/web`. |
+| `AgentReminderCreate.md` | [`docs/Prompt/AgentReminderCreate.md`](Prompt/AgentReminderCreate.md) | Актуальная | Runtime-промпт `agent_reminder_create` для выбора `taskId` из списка кандидатов и извлечения `reminder` (автосидируется `seed.ts` после `agent_handlers_base` и перед `agent_reminder_rules`). |
 | `FrontendRefactorV1.md` | [`docs/FrontendRefactorV1/feature/FrontendRefactorV1.md`](FrontendRefactorV1/feature/FrontendRefactorV1.md) | Актуальная | Рефакторинг навигации (ветка `FrontentRefactorV1`): центральная вкладка `/agent` со встроенным голосом/текстом, удаление `/voice`, `/voice/review` и `/summary`, переименование «Сводки» в `/tasks`, асинхронный ответ `202 Accepted` для голоса/текста, `GET /api/assistant/runs/:id` для любых статусов и персистентный `useAssistantRunStore` (`localStorage`) с защитой от ухода во время записи. |
 | `ProjectsLittleData.md` | [`ProjectsLittleData.md`](../ProjectsLittleData.md) | Актуальная | Реестр 5 проектов верхнего уровня («Саморазвитие», «Движение „Здоровье Здоровых“», «Impact комитет», «Экстракт», «Ремонт»), их внутренняя структура и правила классификации материалов (версия 1.0). В `docs/README.md` пока не упомянут. |
 | `AGENTS.md` (корень) | [`AGENTS.md`](../AGENTS.md) | Актуальная | Автогенерируемые правила Next.js для AI-агентов (предупреждение о breaking changes и `node_modules/next/dist/docs/`). |
@@ -68,10 +71,10 @@
     - STT (`STT_CHAIN`): `openai/whisper-large-v3` (`deepinfra`) → `openai/whisper-large-v3` (`together`) → `openai/whisper-large-v3-turbo` (`deepinfra`).
     - LLM (`BASE_CASES.transcriptStep`): `deepseek-v4.1-flash-1017` → `Qwen-3.8-Max` → `kimi-k3.1-pro` (через ClaudeHub).
 - **Схема БД и миграции** (`apps/api/src/shared/db/schema/`, `apps/api/drizzle/`):
-  - Таблицы: `assistants`, `assistant_runs`, `assistant_context`, `prompts`.
-  - Миграции: `0000_spooky_venus.sql` (базовая схема), `0001_voice_step_v2.sql` (поля `source`, `stage`, `costs`, удаление `updated_at` и `assistant_costs`), `0002_slim_pipeline_data.sql` (упрощение `costs` до `number | null` по этапам и `pipeline_stats` до массивов кодов ошибок `string[]`).
-- **Скрипты** (`apps/api/src/scripts/`): `migrate.ts`, `seed.ts` (добавляет `main`-ассистента, управляемые промпты `voice_validation`, `assistant_router`, `agent_handlers_base`, `agent_task_create`, `agent_reminder_rules`), `verify-seed.ts`, `update-voice-validation-prompt.ts`.
-- **Тесты** (`apps/api/tests/`): 11 Vitest-файлов (`assistant-run-persistence`, `assistant-runs-repository`, `claudehub-llm`, `cleaner`, `diff-llm`, `finalization`, `retry-window`, `stt-fallback`, `transcript-guard`, `validate`, `voice-run`).
+  - Таблицы: `assistants`, `assistant_runs`, `assistant_context`, `prompts`, а также `tasks` с колонками `embedding vector(4096)`, `embedding_model`, `embedding_content_hash` и частичным индексом `tasks_missing_embedding_idx` (таблица `search_embeddings` удалена).
+  - Миграции: `0000_spooky_venus.sql` (базовая схема), `0001_voice_step_v2.sql` (поля `source`, `stage`, `costs`, удаление `updated_at` и `assistant_costs`), `0002_slim_pipeline_data.sql` (упрощение `costs` до `number | null` по этапам и `pipeline_stats` до массивов кодов ошибок `string[]`), `0010_tasks_embedding.sql` (`tasks.embedding vector(4096)` без HNSW + частичный B-tree индекс), `0011_drop_search_embeddings.sql` (удаление `search_embeddings` и `search_embedding_entity_type`).
+- **Скрипты** (`apps/api/src/scripts/`): `migrate.ts`, `seed.ts` (добавляет `main`-ассистента, управляемые промпты `voice_validation`, `assistant_router`, `agent_handlers_base`, `agent_task_create`, `agent_reminder_create`, `agent_reminder_rules`), `verify-seed.ts`, `update-voice-validation-prompt.ts`.
+- **Тесты** (`apps/api/tests/`): 20 Vitest-файлов (`assistant-run-persistence`, `assistant-runs-repository`, `assistant-settings`, `billing`, `claudehub-llm`, `cleaner`, `command-run`, `command-run-validator`, `diff-llm`, `finalization`, `phase1-hierarchy-and-confirm`, `reminder-create`, `reminders`, `retry-window`, `seed-prompt`, `stt-fallback`, `task-embeddings-and-search`, `transcript-guard`, `validate`, `voice-run`).
 
 ### Фронтенд (`apps/web`)
 

@@ -1,18 +1,20 @@
 import { and, desc, eq, gt, inArray, lte } from "drizzle-orm";
 import type { DbExecutor } from "@/entities/assistant-context/api/assistant-context.repository";
 import { remindersRepository } from "@/entities/reminder/api/reminders.repository";
-import { normalizeReminderDraft } from "@/entities/reminder/lib/compute-remind-at";
+import { computeRemindAt, normalizeReminderDraft } from "@/entities/reminder/lib/compute-remind-at";
 import type { ReminderRecord } from "@/entities/reminder/model/types";
-import { normalizeDbTime, tasksRepository } from "@/entities/task/api/tasks.repository";
+import { ensureTaskEmbedding } from "@/entities/task/api/task-embeddings.service";
+import { tasksRepository } from "@/entities/task/api/tasks.repository";
 import type { TaskRecord } from "@/entities/task/model/types";
 import { getDb } from "@/shared/db/client";
-import { pendingActions, projects, tasks } from "@/shared/db/schema";
+import { pendingActions, projects } from "@/shared/db/schema";
 import { AppError } from "@/shared/lib/errors";
 import type {
   CreatePendingActionInput,
   PendingActionCandidate,
   PendingActionRecord,
   PendingActionStatus,
+  ReminderCreatePayload,
   TaskCreatePayload,
   TaskMissingField,
   UpdatePendingActionDraftInput,
@@ -56,15 +58,256 @@ function asTaskCreatePayload(raw: Record<string, unknown>): TaskCreatePayload {
   };
 }
 
+function asReminderCreatePayload(raw: Record<string, unknown>): ReminderCreatePayload {
+  return {
+    taskId: typeof raw.taskId === "string" ? raw.taskId.trim() || null : null,
+    taskTitle: typeof raw.taskTitle === "string" ? raw.taskTitle.trim() || null : null,
+    taskDueDate: typeof raw.taskDueDate === "string" ? raw.taskDueDate.trim() || null : null,
+    taskDueTime: typeof raw.taskDueTime === "string" ? raw.taskDueTime.trim() || null : null,
+    projectId: typeof raw.projectId === "string" ? raw.projectId.trim() || null : null,
+    projectName: typeof raw.projectName === "string" ? raw.projectName.trim() || null : null,
+    parentProjectId:
+      typeof raw.parentProjectId === "string" ? raw.parentProjectId.trim() || null : null,
+    parentProjectName:
+      typeof raw.parentProjectName === "string" ? raw.parentProjectName.trim() || null : null,
+    reminder: normalizeReminderDraft(raw.reminder),
+    resolvedRemindAt:
+      typeof raw.resolvedRemindAt === "string" ? raw.resolvedRemindAt.trim() || null : null,
+    isApproximate: raw.isApproximate === true,
+    operation: raw.operation === "replace" ? "replace" : "create",
+    existingReminderId:
+      typeof raw.existingReminderId === "string" ? raw.existingReminderId.trim() || null : null,
+    existingRemindAt:
+      typeof raw.existingRemindAt === "string" ? raw.existingRemindAt.trim() || null : null,
+    usedDefaultTime: raw.usedDefaultTime === true,
+  };
+}
+
 export type ConfirmedTaskWithReminders = TaskRecord & {
+  reminders: ReminderRecord[];
+};
+
+export type ConfirmedReminderResult = {
+  reminder: ReminderRecord;
+  taskId: string;
+  taskTitle: string;
+  replacedReminderId: string | null;
   reminders: ReminderRecord[];
 };
 
 export type ConfirmPendingActionResult = {
   pendingAction: PendingActionRecord;
   createdEntity: ConfirmedTaskWithReminders | null;
+  createdReminder: ConfirmedReminderResult | null;
   alreadyApplied: boolean;
 };
+
+type TxConfirmOutcome =
+  | {
+      kind: "applied";
+      actionType: string;
+      pendingAction: PendingActionRecord;
+      createdEntity: ConfirmedTaskWithReminders | null;
+      createdReminder: ConfirmedReminderResult | null;
+      alreadyApplied: boolean;
+    }
+  | { kind: "not_found" }
+  | { kind: "cancelled" }
+  | { kind: "expired" }
+  | { kind: "incomplete"; message: string }
+  | { kind: "invalid_project" }
+  | { kind: "invalid_task" }
+  | { kind: "reminder_in_past" }
+  | { kind: "unsupported_action"; actionType: string };
+
+async function applyTaskCreateInTx(
+  tx: DbExecutor,
+  locked: typeof pendingActions.$inferSelect,
+  now: Date,
+  timezone?: string,
+): Promise<TxConfirmOutcome> {
+  const payload = asTaskCreatePayload(locked.payload);
+  const missingFields: TaskMissingField[] = [];
+  if (!payload.title) missingFields.push("title");
+  if (!payload.projectId) missingFields.push("projectId");
+  if (!payload.dueDate) missingFields.push("dueDate");
+
+  if (locked.status === "NEEDS_CLARIFICATION" || missingFields.length > 0) {
+    return {
+      kind: "incomplete",
+      message: `Заполните обязательные поля: ${missingFields.join(", ")}`,
+    };
+  }
+
+  const [project] = await tx
+    .select({
+      id: projects.id,
+      parentId: projects.parentId,
+      isActive: projects.isActive,
+      archivedAt: projects.archivedAt,
+    })
+    .from(projects)
+    .where(eq(projects.id, payload.projectId!))
+    .limit(1);
+
+  if (!project || !project.isActive || project.archivedAt !== null) {
+    return { kind: "invalid_project" };
+  }
+
+  if (project.parentId) {
+    const [parentProject] = await tx
+      .select({
+        isActive: projects.isActive,
+        archivedAt: projects.archivedAt,
+      })
+      .from(projects)
+      .where(eq(projects.id, project.parentId))
+      .limit(1);
+
+    if (!parentProject || !parentProject.isActive || parentProject.archivedAt !== null) {
+      return { kind: "invalid_project" };
+    }
+  }
+
+  const createdTask = await tasksRepository.create(tx, {
+    projectId: payload.projectId!,
+    title: payload.title!,
+    description: payload.description,
+    owner: payload.owner,
+    assignee: payload.assignee,
+    nextStep: payload.nextStep,
+    dueDate: payload.dueDate,
+    dueTime: payload.dueTime,
+    dateApproximate: payload.dateApproximate,
+    priority: payload.priority,
+    status: "IN_PROGRESS",
+  });
+
+  const createdReminder =
+    payload.reminder && payload.reminder.kind !== "NONE"
+      ? await remindersRepository.applyDraftForNewTask(tx, {
+          taskId: createdTask.id,
+          draft: payload.reminder,
+          dueDate: createdTask.dueDate,
+          dueTime: createdTask.dueTime,
+          now,
+          timezone,
+        })
+      : null;
+
+  const [updatedAction] = await tx
+    .update(pendingActions)
+    .set({
+      status: "APPLIED",
+      resultEntityId: createdTask.id,
+      resolvedAt: now,
+      updatedAt: now,
+    })
+    .where(eq(pendingActions.id, locked.id))
+    .returning();
+
+  return {
+    kind: "applied",
+    actionType: "task.create",
+    pendingAction: mapPendingActionRow(updatedAction),
+    createdEntity: {
+      ...createdTask,
+      reminders: createdReminder ? [createdReminder] : [],
+    },
+    createdReminder: null,
+    alreadyApplied: false,
+  };
+}
+
+async function applyReminderCreateInTx(
+  tx: DbExecutor,
+  locked: typeof pendingActions.$inferSelect,
+  now: Date,
+  timezone?: string,
+): Promise<TxConfirmOutcome> {
+  const payload = asReminderCreatePayload(locked.payload);
+  if (locked.status === "NEEDS_CLARIFICATION" || !payload.taskId) {
+    return {
+      kind: "incomplete",
+      message: "Выберите задачу для установки напоминания",
+    };
+  }
+
+  const task = await tasksRepository.findActiveTaskWithProjectById(payload.taskId, tx);
+  if (!task) {
+    return { kind: "invalid_task" };
+  }
+
+  const effectiveDraft =
+    payload.reminder && payload.reminder.kind !== "NONE"
+      ? payload.reminder
+      : payload.resolvedRemindAt
+        ? {
+            kind: "CUSTOM" as const,
+            remindAt: payload.resolvedRemindAt,
+            remindTime: null,
+            isApproximate: payload.isApproximate,
+          }
+        : null;
+
+  const computed = computeRemindAt({
+    draft: effectiveDraft,
+    dueDate: task.dueDate,
+    dueTime: task.dueTime,
+    now,
+    timezone,
+  });
+
+  if (!computed) {
+    return { kind: "reminder_in_past" };
+  }
+
+  const pendingByTask = await remindersRepository.listPendingByTaskIds([task.id], tx);
+  // Replace active user reminders without duplicates; OVERDUE_3_DAYS stays untouched.
+  const replaceable = (pendingByTask.get(task.id) ?? []).filter(
+    (reminder) => reminder.kind !== "OVERDUE_3_DAYS",
+  );
+  const replacedReminderId = replaceable[0]?.id ?? null;
+
+  for (const existingReminder of replaceable) {
+    await remindersRepository.cancelById(tx, existingReminder.id);
+  }
+
+  const created = await remindersRepository.create(tx, {
+    taskId: task.id,
+    kind: computed.kind,
+    remindAt: computed.remindAt,
+    isApproximate: computed.isApproximate,
+    status: "PENDING",
+  });
+
+  const refreshedPending = await remindersRepository.listPendingByTaskIds([task.id], tx);
+  const [updatedAction] = await tx
+    .update(pendingActions)
+    .set({
+      status: "APPLIED",
+      resultEntityId: created.id,
+      resolvedAt: now,
+      updatedAt: now,
+    })
+    .where(eq(pendingActions.id, locked.id))
+    .returning();
+
+  return {
+    kind: "applied",
+    actionType: "reminder.create",
+    pendingAction: mapPendingActionRow(updatedAction),
+    createdEntity: null,
+    createdReminder: {
+      reminder: created,
+      taskId: task.id,
+      taskTitle: task.title,
+      replacedReminderId,
+      reminders: refreshedPending.get(task.id) ?? [created],
+    },
+    alreadyApplied: false,
+  };
+}
 
 export const pendingActionsRepository = {
   async findByRunId(executor: DbExecutor, runId: string): Promise<{ id: string } | null> {
@@ -215,7 +458,7 @@ export const pendingActionsRepository = {
     now: Date = new Date(),
     timezone?: string,
   ): Promise<ConfirmPendingActionResult> {
-    const outcome = await getDb().transaction(async (tx) => {
+    const outcome: TxConfirmOutcome = await getDb().transaction(async (tx) => {
       const [locked] = await tx
         .select()
         .from(pendingActions)
@@ -228,25 +471,43 @@ export const pendingActionsRepository = {
 
       if (locked.status === "APPLIED") {
         let existingTask: ConfirmedTaskWithReminders | null = null;
-        if (locked.resultEntityId) {
-          const [taskRow] = await tx
-            .select()
-            .from(tasks)
-            .where(eq(tasks.id, locked.resultEntityId))
-            .limit(1);
+        let existingReminderResult: ConfirmedReminderResult | null = null;
+
+        if (locked.actionType === "task.create" && locked.resultEntityId) {
+          // Use tasksRepository.findById so `embedding` is never selected on idempotency replay.
+          const taskRow = await tasksRepository.findById(locked.resultEntityId, tx);
           if (taskRow) {
             const remindersByTask = await remindersRepository.listPendingByTaskIds([taskRow.id], tx);
             existingTask = {
               ...taskRow,
-              dueTime: normalizeDbTime(taskRow.dueTime),
               reminders: remindersByTask.get(taskRow.id) ?? [],
             };
           }
+        } else if (locked.actionType === "reminder.create" && locked.resultEntityId) {
+          const reminderRow = await remindersRepository.findById(locked.resultEntityId, tx);
+          if (reminderRow) {
+            const taskRow = await tasksRepository.findById(reminderRow.taskId, tx);
+            const remindersByTask = await remindersRepository.listPendingByTaskIds(
+              [reminderRow.taskId],
+              tx,
+            );
+            const payload = asReminderCreatePayload(locked.payload);
+            existingReminderResult = {
+              reminder: reminderRow,
+              taskId: reminderRow.taskId,
+              taskTitle: taskRow?.title ?? payload.taskTitle ?? "",
+              replacedReminderId: payload.existingReminderId,
+              reminders: remindersByTask.get(reminderRow.taskId) ?? [],
+            };
+          }
         }
+
         return {
           kind: "applied" as const,
+          actionType: locked.actionType,
           pendingAction: mapPendingActionRow(locked),
           createdEntity: existingTask,
+          createdReminder: existingReminderResult,
           alreadyApplied: true,
         };
       }
@@ -269,103 +530,30 @@ export const pendingActionsRepository = {
         return { kind: "expired" as const };
       }
 
-      if (locked.actionType !== "task.create") {
-        return { kind: "unsupported_action" as const, actionType: locked.actionType };
+      switch (locked.actionType) {
+        case "task.create":
+          return applyTaskCreateInTx(tx, locked, now, timezone);
+        case "reminder.create":
+          return applyReminderCreateInTx(tx, locked, now, timezone);
+        default:
+          return { kind: "unsupported_action" as const, actionType: locked.actionType };
       }
-
-      const payload = asTaskCreatePayload(locked.payload);
-      const missingFields: TaskMissingField[] = [];
-      if (!payload.title) missingFields.push("title");
-      if (!payload.projectId) missingFields.push("projectId");
-      if (!payload.dueDate) missingFields.push("dueDate");
-
-      if (locked.status === "NEEDS_CLARIFICATION" || missingFields.length > 0) {
-        return { kind: "incomplete" as const, missingFields };
-      }
-
-      const [project] = await tx
-        .select({
-          id: projects.id,
-          parentId: projects.parentId,
-          isActive: projects.isActive,
-          archivedAt: projects.archivedAt,
-        })
-        .from(projects)
-        .where(eq(projects.id, payload.projectId!))
-        .limit(1);
-
-      if (!project || !project.isActive || project.archivedAt !== null) {
-        return { kind: "invalid_project" as const };
-      }
-
-      if (project.parentId) {
-        const [parentProject] = await tx
-          .select({
-            isActive: projects.isActive,
-            archivedAt: projects.archivedAt,
-          })
-          .from(projects)
-          .where(eq(projects.id, project.parentId))
-          .limit(1);
-
-        if (!parentProject || !parentProject.isActive || parentProject.archivedAt !== null) {
-          return { kind: "invalid_project" as const };
-        }
-      }
-
-      const createdTask = await tasksRepository.create(tx, {
-        projectId: payload.projectId!,
-        title: payload.title!,
-        description: payload.description,
-        owner: payload.owner,
-        assignee: payload.assignee,
-        nextStep: payload.nextStep,
-        dueDate: payload.dueDate,
-        dueTime: payload.dueTime,
-        dateApproximate: payload.dateApproximate,
-        priority: payload.priority,
-        status: "IN_PROGRESS",
-      });
-
-      const createdReminder =
-        payload.reminder && payload.reminder.kind !== "NONE"
-          ? await remindersRepository.applyDraftForNewTask(tx, {
-              taskId: createdTask.id,
-              draft: payload.reminder,
-              dueDate: createdTask.dueDate,
-              dueTime: createdTask.dueTime,
-              now,
-              timezone,
-            })
-          : null;
-
-      const [updatedAction] = await tx
-        .update(pendingActions)
-        .set({
-          status: "APPLIED",
-          resultEntityId: createdTask.id,
-          resolvedAt: now,
-          updatedAt: now,
-        })
-        .where(eq(pendingActions.id, id))
-        .returning();
-
-      return {
-        kind: "applied" as const,
-        pendingAction: mapPendingActionRow(updatedAction),
-        createdEntity: {
-          ...createdTask,
-          reminders: createdReminder ? [createdReminder] : [],
-        },
-        alreadyApplied: false,
-      };
     });
 
     switch (outcome.kind) {
       case "applied":
+        // Best-effort embedding call runs strictly after commit so OpenRouter I/O never holds FOR UPDATE locks.
+        if (
+          outcome.actionType === "task.create" &&
+          !outcome.alreadyApplied &&
+          outcome.createdEntity
+        ) {
+          await ensureTaskEmbedding(outcome.createdEntity.id);
+        }
         return {
           pendingAction: outcome.pendingAction,
           createdEntity: outcome.createdEntity,
+          createdReminder: outcome.createdReminder,
           alreadyApplied: outcome.alreadyApplied,
         };
       case "not_found":
@@ -375,16 +563,24 @@ export const pendingActionsRepository = {
       case "expired":
         throw new AppError("pending_action_expired", 409, "Срок действия подтверждения истёк");
       case "incomplete":
-        throw new AppError(
-          "pending_action_incomplete",
-          400,
-          `Заполните обязательные поля: ${outcome.missingFields.join(", ")}`,
-        );
+        throw new AppError("pending_action_incomplete", 400, outcome.message);
       case "invalid_project":
         throw new AppError(
           "invalid_project",
           400,
           "Выбранный проект не найден или перенесён в архив",
+        );
+      case "invalid_task":
+        throw new AppError(
+          "task_not_active",
+          400,
+          "Выбранная задача не найдена, завершена или перенесена в архив",
+        );
+      case "reminder_in_past":
+        throw new AppError(
+          "reminder_in_past",
+          400,
+          "Время напоминания должно быть в будущем",
         );
       case "unsupported_action":
         throw new AppError(

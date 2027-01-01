@@ -312,7 +312,10 @@ describe("runCommandRun", () => {
     );
 
     expect(result.outcome).toBe("proposed");
-    expect(result.proposal?.payload.warnings).toEqual([]);
+    expect(result.proposal?.actionType).toBe("task.create");
+    if (result.proposal?.actionType === "task.create") {
+      expect(result.proposal.payload.warnings).toEqual([]);
+    }
   });
 
   it("normalizes case-insensitive enums and accepts projectCandidates=null without schema retry", async () => {
@@ -363,7 +366,10 @@ describe("runCommandRun", () => {
       taskCreateSystemMessage.indexOf("agent_reminder_rules"),
     );
     expect(result.pipelineStats).toEqual({});
-    expect(result.proposal?.payload.priority).toBe("URGENT");
+    expect(result.proposal?.actionType).toBe("task.create");
+    if (result.proposal?.actionType === "task.create") {
+      expect(result.proposal.payload.priority).toBe("URGENT");
+    }
   });
 
   it("throws CommandPipelineError(command_failed) when router exhausts invalid JSON attempts", async () => {

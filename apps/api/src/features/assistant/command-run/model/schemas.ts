@@ -27,7 +27,7 @@ const routerProjectCandidateSchema = z.object({
 });
 
 export const routerOutputSchema = z.object({
-  intent: z.preprocess(normalizedLowercase, z.enum(["task.create", "unknown"])),
+  intent: z.preprocess(normalizedLowercase, z.enum(["task.create", "reminder.create", "unknown"])),
   projectId: nullableTrimmedString,
   projectCandidates: z
     .array(routerProjectCandidateSchema)
@@ -41,7 +41,7 @@ export const routerOutputSchema = z.object({
     .transform((value) => (typeof value === "string" ? value.trim() : "")),
 });
 
-const reminderDraftLlmSchema = z
+export const reminderDraftLlmSchema = z
   .object({
     kind: z.preprocess(
       normalizedLowercase,
@@ -86,4 +86,15 @@ export const taskCreateLlmOutputSchema = z.object({
     .transform((value) => value ?? "NORMAL"),
   reminder: reminderDraftLlmSchema,
   clarificationQuestion: nullableTrimmedString,
+});
+
+export const reminderCreateLlmOutputSchema = z.object({
+  taskId: nullableTrimmedString,
+  candidateTaskIds: z
+    .array(z.string().trim().min(1))
+    .nullable()
+    .optional()
+    .transform((items) => items ?? []),
+  clarificationQuestion: nullableTrimmedString,
+  reminder: reminderDraftLlmSchema,
 });

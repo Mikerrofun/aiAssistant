@@ -5,20 +5,24 @@ import type {
 import type {
   PendingActionCandidate,
   ProjectCandidateConfidence,
+  ReminderCreatePayload,
   TaskCreatePayload,
 } from "@/entities/pending-action/model/types";
 import type { ActiveProjectForRouting } from "@/entities/project/model/types";
-import type { ReminderDraft } from "@/entities/reminder/model/types";
+import type { ReminderDraft, ReminderRecord } from "@/entities/reminder/model/types";
 import type {
   FindSimilarTasksInput,
+  SearchActiveTasksInput,
+  SearchActiveTasksResult,
   SimilarActiveTask,
   TaskPriority,
+  TaskSearchResult,
 } from "@/entities/task/model/types";
 import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
 import type { LlmCallModel } from "@/features/assistant/voice-input/validation-run/llm-run/types";
 import type { PromptLookup } from "@/features/assistant/voice-input/validation-run/types";
 
-export type CommandIntent = "task.create" | "unknown";
+export type CommandIntent = "task.create" | "reminder.create" | "unknown";
 export type SupportedActionIntent = Exclude<CommandIntent, "unknown">;
 
 export type CalendarDay = {
@@ -54,8 +58,19 @@ export type TaskCreateLlmOutput = {
   clarificationQuestion: string | null;
 };
 
-export type CommandProposal = {
-  actionType: SupportedActionIntent;
+export type ReminderCreateLlmOutput = {
+  taskId: string | null;
+  candidateTaskIds: string[];
+  clarificationQuestion: string | null;
+  reminder?: ReminderDraft | null;
+};
+
+export type ReminderCandidateTask = TaskSearchResult & {
+  existingReminder: ReminderRecord | null;
+};
+
+export type TaskCreateProposal = {
+  actionType: "task.create";
   status: "PENDING" | "NEEDS_CLARIFICATION";
   payload: TaskCreatePayload;
   candidates: PendingActionCandidate[];
@@ -63,6 +78,18 @@ export type CommandProposal = {
   expiresAt: Date;
   assistantSummary: string;
 };
+
+export type ReminderCreateProposal = {
+  actionType: "reminder.create";
+  status: "PENDING" | "NEEDS_CLARIFICATION";
+  payload: ReminderCreatePayload;
+  candidates: PendingActionCandidate[];
+  clarificationQuestion: string | null;
+  expiresAt: Date;
+  assistantSummary: string;
+};
+
+export type CommandProposal = TaskCreateProposal | ReminderCreateProposal;
 
 export type CommandRunStageObserver = (
   stage: "proposing",
@@ -75,6 +102,7 @@ export type CommandRunPrefetchedData = {
   routerPrompt?: PromptLookup | null;
   handlersBasePrompt?: PromptLookup | null;
   taskCreatePrompt?: PromptLookup | null;
+  reminderCreatePrompt?: PromptLookup | null;
   reminderRulesPrompt?: PromptLookup | null;
 };
 
@@ -106,8 +134,13 @@ export type CommandRunDeps = {
   tasks: {
     findSimilarActiveTasks: (input: FindSimilarTasksInput) => Promise<SimilarActiveTask[]>;
   };
+  searchTasks?: (input: SearchActiveTasksInput) => Promise<SearchActiveTasksResult>;
+  reminders?: {
+    listPendingByTaskIds: (taskIds: readonly string[]) => Promise<Map<string, ReminderRecord[]>>;
+  };
   callRouterModel: LlmCallModel;
   callTaskCreateModel: LlmCallModel;
+  callReminderCreateModel?: LlmCallModel;
 };
 
 export type ActionHandlerContext = {
@@ -122,6 +155,7 @@ export type ActionHandlerContext = {
   onStageChange?: CommandRunStageObserver;
   prefetchedHandlersBasePrompt?: PromptLookup | null;
   prefetchedTaskCreatePrompt?: PromptLookup | null;
+  prefetchedReminderCreatePrompt?: PromptLookup | null;
   prefetchedReminderRulesPrompt?: PromptLookup | null;
 };
 
@@ -133,7 +167,10 @@ export type ActionHandlerProposeResult<TDraft> = {
 
 export type ActionHandler<TRetrieved = unknown, TDraft = unknown> = {
   actionType: SupportedActionIntent;
-  stageKey: "taskCreate";
+  stageKey: "taskCreate" | "reminderCreate";
+  // "parallel" overlaps retrieve() with propose() (task.create); "sequential" runs
+  // retrieve() before propose() so LLM sees candidate rows (reminder.create).
+  executionMode?: "parallel" | "sequential";
   retrieve: (context: ActionHandlerContext) => Promise<TRetrieved>;
   propose: (
     context: ActionHandlerContext,

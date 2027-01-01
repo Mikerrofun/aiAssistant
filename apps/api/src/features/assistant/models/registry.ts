@@ -32,7 +32,7 @@ export type ModelDefinition = {
   id: string;
   name: string;
   providerId: ModelProviderId;
-  kind: "speech-to-text" | "language-model";
+  kind: "speech-to-text" | "language-model" | "embedding";
   purpose: string;
   providerRouting?: ProviderRoutingPreference;
   // Mandatory-reasoning endpoints reject `reasoning: { enabled: false }` with HTTP 400;
@@ -112,6 +112,13 @@ export const MODEL_CATALOG = {
     },
     mandatoryReasoning: true,
   },
+  "qwen/qwen3-embedding-8b": {
+    id: "qwen/qwen3-embedding-8b",
+    name: "Qwen3 Embedding 8B",
+    providerId: "openrouter",
+    kind: "embedding",
+    purpose: "Эмбеддинги задач и поисковых запросов (4096)",
+  },
 } as const satisfies Record<string, ModelDefinition>;
 
 export function findModelById(id: string | null | undefined): ModelDefinition | null {
@@ -119,7 +126,7 @@ export function findModelById(id: string | null | undefined): ModelDefinition | 
   return Object.values(MODEL_CATALOG).find((model) => model.id === id) ?? null;
 }
 
-export type ModelCase = "transcriptStep" | "commandRouter" | "taskCreate";
+export type ModelCase = "transcriptStep" | "commandRouter" | "taskCreate" | "reminderCreate";
 export type ProfileCaseChain = { models: readonly ModelDefinition[] };
 
 const COMMAND_RUN_MODELS: readonly ModelDefinition[] = [
@@ -142,6 +149,9 @@ export const BASE_CASES: Record<ModelCase, ProfileCaseChain> = {
     models: COMMAND_RUN_MODELS,
   },
   taskCreate: {
+    models: COMMAND_RUN_MODELS,
+  },
+  reminderCreate: {
     models: COMMAND_RUN_MODELS,
   },
 };

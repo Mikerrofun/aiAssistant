@@ -7,6 +7,7 @@ import type { ChatMessage } from "@/features/assistant/voice-input/validation-ru
 import { CommandPipelineError } from "@/shared/lib/errors";
 import { buildCalendar, formatCalendarForPrompt } from "../../lib/calendar";
 import { formatRecentContextForPrompt } from "../../lib/format-context";
+import { formatLocalDateTime } from "../../lib/format-local-time";
 import { callStructuredLlm } from "../../lib/structured-llm";
 import { COMMAND_PROMPT_NAMES, SIMILAR_TASKS_LIMIT } from "../../model/config";
 import { taskCreateLlmOutputSchema } from "../../model/schemas";
@@ -85,20 +86,6 @@ function formatSimilarTasksSection(similarTasks: readonly SimilarActiveTask[]): 
   return `Похожие активные задачи (для предотвращения дублей):\n${lines.join("\n")}`;
 }
 
-function formatCurrentLocalTime(now: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(now);
-  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
-  return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")} (${timeZone})`;
-}
-
 function buildTaskCreateUserMessage(
   context: ActionHandlerContext,
   similarTasks: readonly SimilarActiveTask[],
@@ -110,7 +97,9 @@ function buildTaskCreateUserMessage(
   if (formattedContext) {
     sections.push(formattedContext);
   }
-  sections.push(`Текущие дата и время: ${formatCurrentLocalTime(context.now, context.timezone)}`);
+  sections.push(
+    `Текущие дата и время: ${formatLocalDateTime(context.now, context.timezone)} (${context.timezone})`,
+  );
   sections.push(formatCalendarForPrompt(calendar, context.timezone));
   sections.push(formatProjectSection(context.router, context.projects));
   if (similarTasks.length > 0) {
@@ -124,6 +113,7 @@ function buildTaskCreateUserMessage(
 export const taskCreateHandler: ActionHandler<SimilarActiveTask[], TaskCreateLlmOutput> = {
   actionType: "task.create",
   stageKey: "taskCreate",
+  executionMode: "parallel",
 
   async retrieve(context) {
     const query = context.router.searchKeywords.trim() || context.textAfter.trim();
@@ -137,6 +127,25 @@ export const taskCreateHandler: ActionHandler<SimilarActiveTask[], TaskCreateLlm
     );
 
     try {
+      if (context.deps.searchTasks) {
+        const result = await context.deps.searchTasks({
+          query,
+          mode: "duplicates",
+          projectIds: projectIds.length > 0 ? projectIds : undefined,
+          limit: SIMILAR_TASKS_LIMIT,
+        });
+        return result.items.map((item) => ({
+          id: item.id,
+          projectId: item.projectId,
+          title: item.title,
+          assignee: item.assignee,
+          dueDate: item.dueDate,
+          dueTime: item.dueTime,
+          status: item.status,
+          score: item.score,
+        }));
+      }
+
       return await context.deps.tasks.findSimilarActiveTasks({
         query,
         projectIds: projectIds.length > 0 ? projectIds : undefined,

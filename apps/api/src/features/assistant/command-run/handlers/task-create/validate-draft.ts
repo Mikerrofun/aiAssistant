@@ -14,13 +14,14 @@ import {
 import { DEFAULT_REMINDER_TIMEZONE } from "@/entities/reminder/model/config";
 import type { ReminderDraft } from "@/entities/reminder/model/types";
 import type { SimilarActiveTask } from "@/entities/task/model/types";
+import { buildTaskCreateProposal } from "../../lib/build-proposal";
+import { formatLocalDateTime } from "../../lib/format-local-time";
 import {
   DUPLICATE_WARNING_MAX,
   NEAR_DATE_WINDOW_DAYS,
-  PENDING_ACTION_TTL_MS,
   SIMILAR_TASK_MIN_SCORE,
 } from "../../model/config";
-import type { CommandProposal, RouterOutput, TaskCreateLlmOutput } from "../../model/types";
+import type { RouterOutput, TaskCreateLlmOutput, TaskCreateProposal } from "../../model/types";
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME_HM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -85,20 +86,6 @@ export function buildFallbackClarificationQuestion(
   return `Уточните, пожалуйста, ${missingLabels.join(", ")} и ${last} для задачи.`;
 }
 
-function formatSummaryDateTime(date: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
-  return `${pick("year")}-${pick("month")}-${pick("day")} ${pick("hour")}:${pick("minute")}`;
-}
-
 function buildAssistantSummary(input: {
   status: "PENDING" | "NEEDS_CLARIFICATION";
   payload: TaskCreatePayload;
@@ -131,7 +118,7 @@ function buildAssistantSummary(input: {
   if (computedReminder) {
     const approxSuffix = computedReminder.isApproximate ? " (~)" : "";
     details.push(
-      `напоминание: ${formatSummaryDateTime(computedReminder.remindAt, input.timezone)}${approxSuffix}`,
+      `напоминание: ${formatLocalDateTime(computedReminder.remindAt, input.timezone)}${approxSuffix}`,
     );
   } else {
     details.push("без напоминания");
@@ -193,7 +180,7 @@ export type ValidateTaskDraftInput = {
   timezone?: string;
 };
 
-export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposal {
+export function validateTaskDraft(input: ValidateTaskDraftInput): TaskCreateProposal {
   const projectsById = new Map(input.projects.map((project) => [project.id, project]));
 
   const title = normalizeOptionalString(input.draft.title);
@@ -330,13 +317,12 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
           buildFallbackClarificationQuestion(missingFields))
       : null;
 
-  return {
-    actionType: "task.create",
+  return buildTaskCreateProposal({
     status,
     payload,
     candidates,
     clarificationQuestion,
-    expiresAt: new Date(input.now.getTime() + PENDING_ACTION_TTL_MS),
+    now: input.now,
     assistantSummary: buildAssistantSummary({
       status,
       payload,
@@ -344,7 +330,7 @@ export function validateTaskDraft(input: ValidateTaskDraftInput): CommandProposa
       now: input.now,
       timezone,
     }),
-  };
+  });
 }
 
 export type RevalidateManualTaskDraftInput = {

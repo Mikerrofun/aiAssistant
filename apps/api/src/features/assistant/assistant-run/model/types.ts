@@ -33,6 +33,8 @@ export type FinalizeAssistantRunInput = {
   intent: CommandIntent;
   projectId: string | null;
   proposal: CommandProposal | null;
+  userContextMetadata?: Record<string, unknown>;
+  assistantContextMetadata?: Record<string, unknown>;
 };
 
 export type PersistAssistantRunResult = {

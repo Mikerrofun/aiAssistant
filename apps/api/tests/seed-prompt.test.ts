@@ -4,6 +4,7 @@ import {
   extractPromptFromMarkdown,
   formatPromptUpsertLog,
   loadAgentHandlersBasePrompt,
+  loadAgentReminderCreatePrompt,
   loadAgentReminderRulesPrompt,
   loadAgentTaskCreatePrompt,
   loadAssistantRouterPrompt,
@@ -44,6 +45,7 @@ describe("prompt seed helpers", () => {
   it("loads AssistantRouter.md, AgentHandlersBase.md, and AgentTaskCreate.md prompts", () => {
     const routerPrompt = loadAssistantRouterPrompt();
     expect(routerPrompt).toContain('"task.create"');
+    expect(routerPrompt).toContain('"reminder.create"');
     expect(routerPrompt).toContain('"projectCandidates"');
 
     const basePrompt = loadAgentHandlersBasePrompt();
@@ -54,6 +56,10 @@ describe("prompt seed helpers", () => {
     expect(taskCreatePrompt).toContain('"dueDate"');
     expect(taskCreatePrompt).toContain('"dueTime"');
     expect(taskCreatePrompt).not.toContain('"reminder"');
+
+    const reminderCreatePrompt = loadAgentReminderCreatePrompt();
+    expect(reminderCreatePrompt).toContain('"taskId"');
+    expect(reminderCreatePrompt).toContain('"candidateTaskIds"');
   });
 
   it("keeps reminder rules only in AgentReminderRules.md", () => {

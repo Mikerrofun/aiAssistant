@@ -5,7 +5,6 @@ import {
   projectNotes,
   projects,
   reminders,
-  searchEmbeddings,
   tasks,
 } from "@/shared/db/schema";
 import { loadProjectEnv } from "@/shared/lib/load-env";
@@ -133,7 +132,6 @@ export async function syncProjectsMap(options?: { reset?: boolean }): Promise<Sy
 
   const synced = await db.transaction(async (tx) => {
     if (reset) {
-      await tx.delete(searchEmbeddings);
       await tx.delete(reminders);
       await tx.delete(tasks);
       await tx.delete(projectNotes);

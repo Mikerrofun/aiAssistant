@@ -2,6 +2,8 @@ import { assistantContextRepository } from "@/entities/assistant-context/api/ass
 import { CONTEXT_WINDOW_LIMIT } from "@/entities/assistant-context/model/window";
 import { projectsRepository } from "@/entities/project/api/projects.repository";
 import { promptsRepository } from "@/entities/prompt/api/prompts.repository";
+import { remindersRepository } from "@/entities/reminder/api/reminders.repository";
+import { searchActiveTasks } from "@/entities/task/api/task-search.service";
 import { tasksRepository } from "@/entities/task/api/tasks.repository";
 import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
 import { createLlmCallerForCase } from "@/integrations/llm/openai-compatible-llm";
@@ -9,6 +11,7 @@ import { ACTION_HANDLERS } from "./handlers/registry";
 import {
   COMMAND_PROMPT_NAMES,
   DEFAULT_TIMEZONE,
+  REMINDER_CREATE_LLM_OVERRIDES,
   ROUTER_LLM_OVERRIDES,
   TASK_CREATE_LLM_OVERRIDES,
 } from "./model/config";
@@ -22,14 +25,21 @@ import type {
 import { runRouter } from "./router";
 
 export { buildCalendar, formatCalendarForPrompt } from "./lib/calendar";
+export { buildCommandProposal, buildReminderCreateProposal, buildTaskCreateProposal } from "./lib/build-proposal";
 export { extractJsonObject } from "./lib/json-extract";
 export { formatProjectsForPrompt, formatRecentContextForPrompt } from "./lib/format-context";
+export { formatLocalDateTime } from "./lib/format-local-time";
 export {
   validateTaskDraft,
   revalidateManualTaskDraft,
   parseValidIsoDate,
   parseValidTime,
 } from "./handlers/task-create/validate-draft";
+export {
+  validateReminderDraft,
+  revalidateManualReminderDraft,
+  resolveReminderDraftForExistingTask,
+} from "./handlers/reminder-create/validate-draft";
 export * from "./model/config";
 export * from "./model/schemas";
 export * from "./model/types";
@@ -40,8 +50,14 @@ export function defaultCommandRunDeps(): CommandRunDeps {
     projects: projectsRepository,
     context: assistantContextRepository,
     tasks: tasksRepository,
+    searchTasks: searchActiveTasks,
+    reminders: remindersRepository,
     callRouterModel: createLlmCallerForCase("commandRouter", ROUTER_LLM_OVERRIDES),
     callTaskCreateModel: createLlmCallerForCase("taskCreate", TASK_CREATE_LLM_OVERRIDES),
+    callReminderCreateModel: createLlmCallerForCase(
+      "reminderCreate",
+      REMINDER_CREATE_LLM_OVERRIDES,
+    ),
   };
 }
 
@@ -56,22 +72,23 @@ export async function prefetchCommandRunData(
     routerPrompt,
     handlersBasePrompt,
     taskCreatePrompt,
+    reminderCreatePrompt,
     reminderRulesPrompt,
-  ] =
-    await Promise.all([
-      deps.projects.listActiveForRouting(),
-      input.contextTtlMinutes > 0
-        ? deps.context.listRecentInContext(input.assistantId, {
-            ttlMinutes: input.contextTtlMinutes,
-            limit: CONTEXT_WINDOW_LIMIT,
-            now,
-          })
-        : Promise.resolve([]),
-      deps.prompts.getByName(COMMAND_PROMPT_NAMES.router),
-      deps.prompts.getByName(COMMAND_PROMPT_NAMES.handlersBase),
-      deps.prompts.getByName(COMMAND_PROMPT_NAMES.taskCreate),
-      deps.prompts.getByName(COMMAND_PROMPT_NAMES.reminderRules),
-    ]);
+  ] = await Promise.all([
+    deps.projects.listActiveForRouting(),
+    input.contextTtlMinutes > 0
+      ? deps.context.listRecentInContext(input.assistantId, {
+          ttlMinutes: input.contextTtlMinutes,
+          limit: CONTEXT_WINDOW_LIMIT,
+          now,
+        })
+      : Promise.resolve([]),
+    deps.prompts.getByName(COMMAND_PROMPT_NAMES.router),
+    deps.prompts.getByName(COMMAND_PROMPT_NAMES.handlersBase),
+    deps.prompts.getByName(COMMAND_PROMPT_NAMES.taskCreate),
+    deps.prompts.getByName(COMMAND_PROMPT_NAMES.reminderCreate),
+    deps.prompts.getByName(COMMAND_PROMPT_NAMES.reminderRules),
+  ]);
 
   return {
     projects,
@@ -79,6 +96,7 @@ export async function prefetchCommandRunData(
     routerPrompt,
     handlersBasePrompt,
     taskCreatePrompt,
+    reminderCreatePrompt,
     reminderRulesPrompt,
   };
 }
@@ -145,23 +163,35 @@ export async function runCommandRun(
     onStageChange: input.onStageChange,
     prefetchedHandlersBasePrompt: prefetched?.handlersBasePrompt,
     prefetchedTaskCreatePrompt: prefetched?.taskCreatePrompt,
+    prefetchedReminderCreatePrompt: prefetched?.reminderCreatePrompt,
     prefetchedReminderRulesPrompt: prefetched?.reminderRulesPrompt,
   };
 
-  // Run duplicate retrieval, task-create LLM, and non-blocking stage progress
-  // concurrently after routing so DB lookups never delay the second LLM call.
-  const [retrieved, proposed] = await Promise.all([
-    handler.retrieve(handlerContext),
-    handler.propose(handlerContext, []),
-    input.onStageChange
-      ? Promise.resolve(input.onStageChange("proposing", { ...costs })).catch((error) => {
-          console.warn(
-            "[command-run] failed to persist proposing stage:",
-            error instanceof Error ? error.message : error,
-          );
-        })
-      : Promise.resolve(),
-  ]);
+  const persistStage = input.onStageChange
+    ? Promise.resolve(input.onStageChange("proposing", { ...costs })).catch((error) => {
+        console.warn(
+          "[command-run] failed to persist proposing stage:",
+          error instanceof Error ? error.message : error,
+        );
+      })
+    : Promise.resolve();
+
+  let retrieved: unknown;
+  let proposed: Awaited<ReturnType<typeof handler.propose>>;
+
+  if (handler.executionMode === "sequential") {
+    // Sequential mode lets retrieve() (including lazy embedding backfill) supply candidates to propose().
+    const [retrievedSequential] = await Promise.all([handler.retrieve(handlerContext), persistStage]);
+    retrieved = retrievedSequential;
+    proposed = await handler.propose(handlerContext, retrievedSequential);
+  } else {
+    // Parallel mode overlaps duplicate retrieval with task.create LLM so DB lookups never delay the second call.
+    [retrieved, proposed] = await Promise.all([
+      handler.retrieve(handlerContext),
+      handler.propose(handlerContext, []),
+      persistStage,
+    ]);
+  }
 
   costs[handler.stageKey] = proposed.costUsd;
   if (proposed.errors.length > 0) {
