@@ -1,5 +1,9 @@
 import { DAY_BEFORE_TODAY_FALLBACK_HOURS } from "@/entities/reminder/model/config";
-import { TASK_SEARCH_CANDIDATES_LIMIT } from "@/entities/task/model/config";
+import {
+  TASK_SEARCH_CANDIDATES_LIMIT,
+  TASK_SEARCH_DUPLICATES_LIMIT,
+  TASK_SEARCH_DUPLICATES_MIN_VECTOR_SIMILARITY,
+} from "@/entities/task/model/config";
 import type { LlmConfigOverrides } from "@/integrations/llm/config";
 
 export const COMMAND_PROMPT_NAMES = {
@@ -16,10 +20,10 @@ export const PENDING_ACTION_TTL_MS = PENDING_ACTION_TTL_HOURS * 60 * 60 * 1000;
 export const CALENDAR_HORIZON_DAYS = 14;
 export const DEFAULT_TIMEZONE = "Europe/Moscow";
 
-export const SIMILAR_TASKS_LIMIT = 5;
-export const DUPLICATE_WARNING_MAX = 3;
-// High similarity floor so warnings only trigger on near-exact duplicate tasks.
-export const SIMILAR_TASK_MIN_SCORE = 0.55;
+export const SIMILAR_TASKS_LIMIT = TASK_SEARCH_DUPLICATES_LIMIT;
+export const DUPLICATE_WARNING_MAX = 1;
+// Single strict semantic similarity threshold (>= 0.8) for duplicate warning badge.
+export const SIMILAR_TASK_MIN_SCORE = TASK_SEARCH_DUPLICATES_MIN_VECTOR_SIMILARITY;
 export const NEAR_DATE_WINDOW_DAYS = 2;
 
 export const REMINDER_CANDIDATES_LIMIT = TASK_SEARCH_CANDIDATES_LIMIT;

@@ -7,6 +7,7 @@ import {
   type LlmConfigOverrides,
 } from "./config";
 import type { ChatMessage, LlmCallModel } from "@/features/assistant/voice-input/validation-run/llm-run/types";
+import { extractErrorMeta, recordError } from "@/shared/lib/error-logger";
 import { AdapterError, ConfigError } from "@/shared/lib/errors";
 import { withRetry } from "@/shared/lib/retry";
 
@@ -282,6 +283,12 @@ export async function chatCompletion(input: {
   const config = input.config ?? getLlmConfig();
   return withRetry(() => requestCompletion(config, input.messages), {
     attempts: config.retryAttempts,
+    errorContext: {
+      source: "llm",
+      details: {
+        model: config.model,
+      },
+    },
   });
 }
 
@@ -318,6 +325,22 @@ export async function chatCompletionWithFallback(
     } catch (error) {
       if (error instanceof ConfigError) throw error;
       lastError = error;
+      const meta = extractErrorMeta(error);
+      const hasFallback = index < models.length - 1;
+      recordError({
+        source: "llm",
+        code: meta.code,
+        message: meta.message,
+        severity: hasFallback ? "warn" : "error",
+        details: {
+          ...meta.details,
+          model: model.id,
+          providerId: model.providerId,
+          attemptIndex: index + 1,
+          totalModels: models.length,
+          fallbackToNext: hasFallback,
+        },
+      });
     }
   }
 

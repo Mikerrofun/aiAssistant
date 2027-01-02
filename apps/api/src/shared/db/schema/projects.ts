@@ -121,7 +121,6 @@ export const tasks = pgTable(
     // is used at 4096 dims, so only a partial B-tree index tracks missing active vectors.
     embedding: vector("embedding", { dimensions: 4096 }),
     embeddingModel: text("embedding_model"),
-    embeddingContentHash: text("embedding_content_hash"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

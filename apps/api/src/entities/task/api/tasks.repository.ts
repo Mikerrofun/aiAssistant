@@ -4,6 +4,7 @@ import type { DbExecutor } from "@/entities/assistant-context/api/assistant-cont
 import { getDb } from "@/shared/db/client";
 import { projects, tasks } from "@/shared/db/schema";
 import { AppError } from "@/shared/lib/errors";
+import { hasTaskEmbeddingInputChanged } from "../lib/task-embedding-text";
 import {
   TASK_SEARCH_CANDIDATES_MIN_TRGM_SIMILARITY,
   TASK_SEARCH_DEFAULT_MIN_TRGM_SIMILARITY,
@@ -336,42 +337,7 @@ export const tasksRepository = {
     }));
   },
 
-  async findEmbeddingSourceById(
-    id: string,
-    executor: DbExecutor = getDb(),
-  ): Promise<TaskEmbeddingSourceRecord | null> {
-    const parent = alias(projects, "parent_project");
-    const [row] = await executor
-      .select({
-        id: tasks.id,
-        projectId: tasks.projectId,
-        projectName: projects.name,
-        parentProjectId: parent.id,
-        parentProjectName: parent.name,
-        title: tasks.title,
-        description: tasks.description,
-        assignee: tasks.assignee,
-        embeddingModel: tasks.embeddingModel,
-        embeddingContentHash: tasks.embeddingContentHash,
-        hasEmbedding: sql<boolean>`${tasks.embedding} IS NOT NULL`,
-      })
-      .from(tasks)
-      .innerJoin(projects, eq(projects.id, tasks.projectId))
-      .leftJoin(parent, eq(parent.id, projects.parentId))
-      .where(eq(tasks.id, id))
-      .limit(1);
-
-    if (!row) return null;
-    return {
-      ...row,
-      parentProjectId: row.parentProjectId ?? null,
-      parentProjectName: row.parentProjectName ?? null,
-      hasEmbedding: Boolean(row.hasEmbedding),
-    };
-  },
-
   async listActiveTasksNeedingEmbedding(
-    model: string,
     executor: DbExecutor = getDb(),
   ): Promise<TaskEmbeddingSourceRecord[]> {
     const parent = alias(projects, "parent_project");
@@ -386,7 +352,6 @@ export const tasksRepository = {
         description: tasks.description,
         assignee: tasks.assignee,
         embeddingModel: tasks.embeddingModel,
-        embeddingContentHash: tasks.embeddingContentHash,
         hasEmbedding: sql<boolean>`${tasks.embedding} IS NOT NULL`,
       })
       .from(tasks)
@@ -396,11 +361,8 @@ export const tasksRepository = {
         and(
           eq(tasks.status, "IN_PROGRESS"),
           eq(tasks.isActive, true),
+          isNull(tasks.embedding),
           nonArchivedProjectCondition(parent),
-          or(
-            isNull(tasks.embedding),
-            sql`${tasks.embeddingModel} IS DISTINCT FROM ${model}`,
-          )!,
         ),
       );
 
@@ -414,7 +376,7 @@ export const tasksRepository = {
 
   async setEmbedding(
     id: string,
-    input: { embedding: readonly number[]; model: string; contentHash: string },
+    input: { embedding: readonly number[]; model: string },
     executor: DbExecutor = getDb(),
   ): Promise<void> {
     await executor
@@ -422,7 +384,6 @@ export const tasksRepository = {
       .set({
         embedding: toVectorSqlLiteral(input.embedding),
         embeddingModel: input.model,
-        embeddingContentHash: input.contentHash,
       })
       .where(eq(tasks.id, id));
   },
@@ -647,6 +608,23 @@ export const tasksRepository = {
       updates.status = patch.status;
       updates.completedAt =
         patch.status === "COMPLETED" ? (existing.completedAt ?? now) : null;
+    }
+
+    const nextEmbeddingFields = {
+      projectId: (updates.projectId as string | undefined) ?? existing.projectId,
+      title: (updates.title as string | undefined) ?? existing.title,
+      description:
+        updates.description !== undefined
+          ? (updates.description as string | null)
+          : existing.description,
+      assignee:
+        updates.assignee !== undefined
+          ? (updates.assignee as string | null)
+          : existing.assignee,
+    };
+    if (hasTaskEmbeddingInputChanged(existing, nextEmbeddingFields)) {
+      updates.embedding = null;
+      updates.embeddingModel = null;
     }
 
     const [updated] = await executor

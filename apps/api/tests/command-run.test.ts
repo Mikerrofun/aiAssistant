@@ -113,7 +113,7 @@ describe("runCommandRun", () => {
             dueDate: "2026-12-31",
             dueTime: null,
             status: "IN_PROGRESS",
-            score: 0.72,
+            score: 0.86,
           },
         ]),
       },
@@ -149,7 +149,7 @@ describe("runCommandRun", () => {
         "aaaa1111-1111-4111-8111-111111111111",
         "d14a61b5-d9b5-4a72-a82a-cb1dd5fb3ab7",
       ],
-      limit: 5,
+      limit: 3,
     });
     expect(result.proposal).toMatchObject({
       actionType: "task.create",

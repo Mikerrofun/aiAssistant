@@ -1,18 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  backfillMissingActiveTaskEmbeddings,
-  ensureTaskEmbedding,
-} from "@/entities/task/api/task-embeddings.service";
+import { backfillMissingActiveTaskEmbeddings } from "@/entities/task/api/task-embeddings.service";
 import { searchActiveTasks } from "@/entities/task/api/task-search.service";
 import { TASK_BASE_COLUMNS } from "@/entities/task/api/tasks.repository";
 import { fuseTaskSearchWithRrf } from "@/entities/task/lib/rrf";
 import {
   buildTaskEmbeddingText,
-  computeTaskEmbeddingHash,
   hasTaskEmbeddingInputChanged,
 } from "@/entities/task/lib/task-embedding-text";
+import { TASK_SEARCH_DUPLICATES_MIN_VECTOR_SIMILARITY } from "@/entities/task/model/config";
 import type { TaskEmbeddingSourceRecord, TaskSearchResult } from "@/entities/task/model/types";
+import { EMBEDDING_BATCH_SIZE } from "@/integrations/embeddings/config";
+import { embedTexts } from "@/integrations/embeddings/openrouter-embeddings";
 import { getEmbeddingConfig, TASK_EMBEDDING_DIMENSIONS } from "@/shared/lib/env";
+import {
+  type PersistedErrorEntry,
+  runWithErrorContext,
+  setErrorLogSink,
+} from "@/shared/lib/error-logger";
 import { ConfigError } from "@/shared/lib/errors";
 
 const SAMPLE_MODEL = "qwen/qwen3-embedding-8b";
@@ -22,7 +26,7 @@ const SAMPLE_CONFIG = {
   model: SAMPLE_MODEL,
   dimensions: TASK_EMBEDDING_DIMENSIONS,
   timeoutMs: 5000,
-  retryAttempts: 1,
+  retryAttempts: 5,
 };
 
 function makeSource(overrides?: Partial<TaskEmbeddingSourceRecord>): TaskEmbeddingSourceRecord {
@@ -36,7 +40,6 @@ function makeSource(overrides?: Partial<TaskEmbeddingSourceRecord>): TaskEmbeddi
     description: "Бюджет на 2027 год",
     assignee: "Иван",
     embeddingModel: null,
-    embeddingContentHash: null,
     hasEmbedding: false,
     ...overrides,
   };
@@ -65,19 +68,30 @@ describe("embedding config and safe projections", () => {
   const originalEmbedKey = process.env.OPENROUTER_EMBEDING_KEY;
   const originalApiKey = process.env.OPENROUTER_API_KEY;
   const originalBaseUrl = process.env.OPENROUTER_BASE_URL;
+  const originalRetryAttempts = process.env.EMBEDDING_RETRY_ATTEMPTS;
+  const originalTimeoutMs = process.env.EMBEDDING_TIMEOUT_MS;
 
   afterEach(() => {
+    setErrorLogSink(null);
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     if (originalEmbedKey === undefined) delete process.env.OPENROUTER_EMBEDING_KEY;
     else process.env.OPENROUTER_EMBEDING_KEY = originalEmbedKey;
     if (originalApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
     else process.env.OPENROUTER_API_KEY = originalApiKey;
     if (originalBaseUrl === undefined) delete process.env.OPENROUTER_BASE_URL;
     else process.env.OPENROUTER_BASE_URL = originalBaseUrl;
+    if (originalRetryAttempts === undefined) delete process.env.EMBEDDING_RETRY_ATTEMPTS;
+    else process.env.EMBEDDING_RETRY_ATTEMPTS = originalRetryAttempts;
+    if (originalTimeoutMs === undefined) delete process.env.EMBEDDING_TIMEOUT_MS;
+    else process.env.EMBEDDING_TIMEOUT_MS = originalTimeoutMs;
   });
 
-  it("reads OPENROUTER_EMBEDING_KEY (not OPENROUTER_API_KEY) and uses 4096 dims", () => {
+  it("reads OPENROUTER_EMBEDING_KEY, uses 4096 dims, 5 retry attempts, and 5s timeout by default", () => {
     process.env.OPENROUTER_API_KEY = "llm-only-key";
     delete process.env.OPENROUTER_EMBEDING_KEY;
+    delete process.env.EMBEDDING_RETRY_ATTEMPTS;
+    delete process.env.EMBEDDING_TIMEOUT_MS;
     expect(() => getEmbeddingConfig()).toThrow(ConfigError);
 
     process.env.OPENROUTER_EMBEDING_KEY = "dedicated-embed-key";
@@ -87,18 +101,68 @@ describe("embedding config and safe projections", () => {
     expect(cfg.baseUrl).toBe("https://openrouter.ai/api/v1");
     expect(cfg.model).toBe(SAMPLE_MODEL);
     expect(cfg.dimensions).toBe(4096);
+    expect(cfg.retryAttempts).toBe(5);
+    expect(cfg.timeoutMs).toBe(5000);
   });
 
   it("excludes embedding and its metadata from TASK_BASE_COLUMNS", () => {
     expect("embedding" in TASK_BASE_COLUMNS).toBe(false);
     expect("embeddingModel" in TASK_BASE_COLUMNS).toBe(false);
-    expect("embeddingContentHash" in TASK_BASE_COLUMNS).toBe(false);
     expect("title" in TASK_BASE_COLUMNS).toBe(true);
+  });
+
+  it("retries invalid_embedding_response up to 5 attempts with 1.5s backoff and logs retry warnings", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const logged: PersistedErrorEntry[] = [];
+    setErrorLogSink((entry) => {
+      logged.push(entry);
+    });
+
+    const validVector = Array.from({ length: 4096 }, (_, i) => i * 0.0001);
+    let calls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      calls++;
+      if (calls < 5) {
+        return new Response(
+          JSON.stringify({
+            model: SAMPLE_MODEL,
+            data: [{ index: 0, embedding: [0.1, 0.2] }], // wrong dimensions -> invalid_embedding_response
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          model: SAMPLE_MODEL,
+          data: [{ index: 0, embedding: validVector }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const runId = "11111111-1111-4111-8111-111111111111";
+    const promise = runWithErrorContext({ runId }, () => embedTexts(["устав АНО"], SAMPLE_CONFIG));
+    await vi.advanceTimersByTimeAsync(1500 * 4);
+    const result = await promise;
+
+    expect(calls).toBe(5);
+    expect(result.embeddings).toHaveLength(1);
+    expect(result.embeddings[0]).toHaveLength(4096);
+    expect(logged).toHaveLength(4);
+    expect(logged.every((entry) => entry.code === "invalid_embedding_response")).toBe(true);
+    expect(logged.every((entry) => entry.source === "embeddings")).toBe(true);
+    expect(logged.every((entry) => entry.runId === runId)).toBe(true);
   });
 });
 
-describe("task embedding text, hash, and write/backfill services", () => {
-  it("builds deterministic composite text omitting empty fields and keeps same hash", () => {
+describe("task embedding text and lazy backfill service", () => {
+  afterEach(() => {
+    setErrorLogSink(null);
+    vi.restoreAllMocks();
+  });
+
+  it("builds deterministic composite text omitting empty fields", () => {
     const text1 = buildTaskEmbeddingText({
       parentProjectName: "Extract",
       projectName: "ЭДАС",
@@ -116,7 +180,6 @@ describe("task embedding text, hash, and write/backfill services", () => {
 
     expect(text1).toBe("Проект: Extract / ЭДАС\nЗадача: Согласовать медиаплан");
     expect(text1).toBe(text2);
-    expect(computeTaskEmbeddingHash(text1)).toBe(computeTaskEmbeddingHash(text2));
   });
 
   it("detects changes only across the 4 embedding fields", () => {
@@ -131,89 +194,67 @@ describe("task embedding text, hash, and write/backfill services", () => {
     expect(hasTaskEmbeddingInputChanged(before, { ...before, projectId: "p2" })).toBe(true);
   });
 
-  it("skips embedding API call when hash and model already match", async () => {
-    const source = makeSource();
-    const expectedHash = computeTaskEmbeddingHash(buildTaskEmbeddingText(source));
-    const embedText = vi.fn();
-    const setEmbedding = vi.fn();
-
-    const result = await ensureTaskEmbedding(source.id, {
-      tasks: {
-        findEmbeddingSourceById: vi.fn(async () => ({
-          ...source,
-          hasEmbedding: true,
-          embeddingModel: SAMPLE_MODEL,
-          embeddingContentHash: expectedHash,
-        })),
-        listActiveTasksNeedingEmbedding: vi.fn(async () => []),
-        setEmbedding,
-      },
-      embeddings: {
-        embedText,
-        embedTexts: vi.fn(),
-      },
-      getConfig: () => SAMPLE_CONFIG,
+  it("batch-backfills missing embeddings, isolates failed batches, and records errors", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const logged: PersistedErrorEntry[] = [];
+    setErrorLogSink((entry) => {
+      logged.push(entry);
     });
 
-    expect(result).toEqual({ updated: false, skipped: true, failed: false });
-    expect(embedText).not.toHaveBeenCalled();
-    expect(setEmbedding).not.toHaveBeenCalled();
-  });
-
-  it("batch-backfills tasks with missing or outdated embeddings and degrades on failure", async () => {
-    const missing = makeSource({ id: "t1", hasEmbedding: false });
-    const outdated = makeSource({
-      id: "t2",
-      hasEmbedding: true,
-      embeddingModel: "old-model",
-      title: "Вторая задача",
-    });
+    // 65 tasks -> 2 batches (64 + 1). Fail batch 1, succeed batch 2.
+    const candidates = Array.from({ length: EMBEDDING_BATCH_SIZE + 1 }, (_, i) =>
+      makeSource({ id: `task-${i}`, title: `Задача ${i}` }),
+    );
     const fakeVec = Array.from({ length: 4096 }, (_, i) => i * 0.0001);
-    const embedTexts = vi.fn(async (texts: readonly string[]) => ({
-      embeddings: texts.map(() => fakeVec),
-      model: SAMPLE_MODEL,
-      usage: { costUsd: null, promptTokens: 20, totalTokens: 20 },
-    }));
+    let batchCalls = 0;
+    const embedTextsMock = vi.fn(async (texts: readonly string[]) => {
+      batchCalls++;
+      if (batchCalls === 1) {
+        throw new Error("provider overloaded");
+      }
+      return {
+        embeddings: texts.map(() => fakeVec),
+        model: SAMPLE_MODEL,
+        usage: { costUsd: null, promptTokens: 20, totalTokens: 20 },
+      };
+    });
     const setEmbedding = vi.fn(async () => {});
 
-    const ok = await backfillMissingActiveTaskEmbeddings({
+    const result = await backfillMissingActiveTaskEmbeddings({
       tasks: {
-        findEmbeddingSourceById: vi.fn(async () => null),
-        listActiveTasksNeedingEmbedding: vi.fn(async () => [missing, outdated]),
+        listActiveTasksNeedingEmbedding: vi.fn(async () => candidates),
         setEmbedding,
       },
       embeddings: {
         embedText: vi.fn(),
-        embedTexts,
+        embedTexts: embedTextsMock,
       },
       getConfig: () => SAMPLE_CONFIG,
     });
 
-    expect(ok).toEqual({ attempted: 2, updated: 2, failed: false });
-    expect(embedTexts).toHaveBeenCalledTimes(1);
-    expect(setEmbedding).toHaveBeenCalledTimes(2);
-
-    const failed = await backfillMissingActiveTaskEmbeddings({
-      tasks: {
-        findEmbeddingSourceById: vi.fn(async () => null),
-        listActiveTasksNeedingEmbedding: vi.fn(async () => [missing]),
-        setEmbedding: vi.fn(),
-      },
-      embeddings: {
-        embedText: vi.fn(),
-        embedTexts: vi.fn(async () => {
-          throw new ConfigError("missing key");
-        }),
-      },
-      getConfig: () => SAMPLE_CONFIG,
+    expect(embedTextsMock).toHaveBeenCalledTimes(2);
+    expect(setEmbedding).toHaveBeenCalledTimes(1);
+    expect(result.attempted).toBe(EMBEDDING_BATCH_SIZE + 1);
+    expect(result.updated).toBe(1);
+    expect(result.failed).toBe(true);
+    expect(result.failedTaskIds).toHaveLength(EMBEDDING_BATCH_SIZE);
+    expect(result.failedTaskIds?.[0]).toBe("task-0");
+    await Promise.resolve();
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({
+      source: "embeddings",
+      stage: "embeddings.backfill",
+      severity: "error",
     });
-
-    expect(failed.failed).toBe(true);
-    expect(failed.updated).toBe(0);
   });
 });
 
-describe("hybrid task search and RRF", () => {
+describe("hybrid task search, simplified duplicates, and RRF", () => {
+  afterEach(() => {
+    setErrorLogSink(null);
+    vi.restoreAllMocks();
+  });
+
   it("uses projectId as a soft boost without filtering out tasks from other projects", () => {
     const taskOtherProject = makeSearchResult({
       id: "other-project-task",
@@ -239,48 +280,89 @@ describe("hybrid task search and RRF", () => {
     expect(fused).toHaveLength(2);
   });
 
-  it("falls back to FTS + pg_trgm in both candidates and duplicates modes when embeddings fail", async () => {
-    const textHit = makeSearchResult({ id: "t-text", score: 0.72, searchSource: "text" });
-    const findActiveTasksByText = vi.fn(async () => [textHit]);
-    const findActiveTasksByVector = vi.fn(async () => []);
+  it("keeps vector search running in candidates mode even when a backfill batch fails, and falls back to text if query embedding fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const textHit = makeSearchResult({ id: "t-unembedded", score: 0.72, searchSource: "text" });
+    const vectorHit = makeSearchResult({ id: "t-embedded", score: 0.89, searchSource: "vector" });
 
-    for (const mode of ["candidates", "duplicates"] as const) {
-      const result = await searchActiveTasks(
-        { query: "устав", mode, projectId: "proj-1" },
-        {
-          tasks: { findActiveTasksByText, findActiveTasksByVector },
-          embeddings: {
-            embedText: vi.fn(async () => {
-              throw new Error("timeout");
-            }),
-            embedTexts: vi.fn(),
-          },
-          getConfig: () => SAMPLE_CONFIG,
-          backfillMissing: vi.fn(async () => ({
-            attempted: 1,
-            updated: 0,
-            failed: true,
-            error: "timeout",
-          })),
+    // Partial backfill failure: existing embedded tasks still run vector search, unembedded found via text.
+    const partialResult = await searchActiveTasks(
+      { query: "устав", mode: "candidates", projectId: "proj-1" },
+      {
+        tasks: {
+          findActiveTasksByText: vi.fn(async () => [textHit]),
+          findActiveTasksByVector: vi.fn(async () => [vectorHit]),
         },
-      );
+        embeddings: {
+          embedText: vi.fn(async () => ({
+            embedding: [0.1, 0.2],
+            model: SAMPLE_MODEL,
+            usage: { costUsd: null, promptTokens: 5, totalTokens: 5 },
+          })),
+          embedTexts: vi.fn(),
+        },
+        getConfig: () => SAMPLE_CONFIG,
+        backfillMissing: vi.fn(async () => ({
+          attempted: 1,
+          updated: 0,
+          failed: true,
+          failedTaskIds: ["t-unembedded"],
+          error: "batch failed",
+        })),
+      },
+    );
 
-      expect(result.usedVectorSearch).toBe(false);
-      expect(result.items).toEqual([textHit]);
-    }
-    expect(findActiveTasksByVector).not.toHaveBeenCalled();
+    expect(partialResult.usedVectorSearch).toBe(true);
+    expect(partialResult.items.map((item) => item.id)).toEqual(["t-embedded", "t-unembedded"]);
+
+    // Query embedding failure in candidates mode: falls back cleanly to FTS + pg_trgm.
+    const logged: PersistedErrorEntry[] = [];
+    setErrorLogSink((entry) => {
+      logged.push(entry);
+    });
+    const fallbackResult = await searchActiveTasks(
+      { query: "устав", mode: "candidates", projectId: "proj-1" },
+      {
+        tasks: {
+          findActiveTasksByText: vi.fn(async () => [textHit]),
+          findActiveTasksByVector: vi.fn(async () => []),
+        },
+        embeddings: {
+          embedText: vi.fn(async () => {
+            throw new Error("timeout");
+          }),
+          embedTexts: vi.fn(),
+        },
+        getConfig: () => SAMPLE_CONFIG,
+        backfillMissing: vi.fn(async () => ({ attempted: 0, updated: 0, failed: false })),
+      },
+    );
+
+    expect(fallbackResult.usedVectorSearch).toBe(false);
+    expect(fallbackResult.items).toEqual([textHit]);
+    await Promise.resolve();
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toMatchObject({
+      source: "task_search",
+      stage: "task_search.candidates",
+      severity: "error",
+    });
   });
 
-  it("preserves calibrated [0,1] similarity score in duplicates mode", async () => {
+  it("uses vector-only search with 0.8 threshold in duplicates mode and returns empty on embedding error", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const vectorHit = makeSearchResult({ id: "t1", score: 0.88, searchSource: "vector" });
-    const textHit = makeSearchResult({ id: "t1", score: 0.71, searchSource: "text" });
+    const findActiveTasksByText = vi.fn(async () => [
+      makeSearchResult({ id: "t-text", score: 0.9, searchSource: "text" }),
+    ]);
+    const findActiveTasksByVector = vi.fn(async () => [vectorHit]);
 
     const result = await searchActiveTasks(
       { query: "устав АНО", mode: "duplicates", projectIds: ["proj-1"] },
       {
         tasks: {
-          findActiveTasksByText: vi.fn(async () => [textHit]),
-          findActiveTasksByVector: vi.fn(async () => [vectorHit]),
+          findActiveTasksByText,
+          findActiveTasksByVector,
         },
         embeddings: {
           embedText: vi.fn(async () => ({
@@ -296,8 +378,37 @@ describe("hybrid task search and RRF", () => {
     );
 
     expect(result.usedVectorSearch).toBe(true);
-    expect(result.items[0].score).toBe(0.88);
-    expect(result.items[0].searchSource).toBe("hybrid");
+    expect(result.items).toEqual([vectorHit]);
+    expect(findActiveTasksByText).not.toHaveBeenCalled();
+    expect(findActiveTasksByVector).toHaveBeenCalledWith({
+      embedding: [0.1, 0.2],
+      projectIds: ["proj-1"],
+      limit: 3,
+      minSimilarity: TASK_SEARCH_DUPLICATES_MIN_VECTOR_SIMILARITY,
+    });
+    expect(TASK_SEARCH_DUPLICATES_MIN_VECTOR_SIMILARITY).toBe(0.8);
+
+    const failedResult = await searchActiveTasks(
+      { query: "устав АНО", mode: "duplicates", projectIds: ["proj-1"] },
+      {
+        tasks: {
+          findActiveTasksByText,
+          findActiveTasksByVector: vi.fn(async () => []),
+        },
+        embeddings: {
+          embedText: vi.fn(async () => {
+            throw new Error("timeout");
+          }),
+          embedTexts: vi.fn(),
+        },
+        getConfig: () => SAMPLE_CONFIG,
+        backfillMissing: vi.fn(async () => ({ attempted: 0, updated: 0, failed: false })),
+      },
+    );
+
+    expect(failedResult.usedVectorSearch).toBe(false);
+    expect(failedResult.items).toEqual([]);
+    expect(findActiveTasksByText).not.toHaveBeenCalled();
   });
 
   it("bypasses search and embeddings in candidates mode when total active tasks <= 15", async () => {

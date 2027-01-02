@@ -4,6 +4,7 @@ import {
 } from "@/entities/project/model/types";
 import type { SimilarActiveTask } from "@/entities/task/model/types";
 import type { ChatMessage } from "@/features/assistant/voice-input/validation-run/llm-run/types";
+import { extractErrorMeta, recordError } from "@/shared/lib/error-logger";
 import { CommandPipelineError } from "@/shared/lib/errors";
 import { buildCalendar, formatCalendarForPrompt } from "../../lib/calendar";
 import { formatRecentContextForPrompt } from "../../lib/format-context";
@@ -152,10 +153,19 @@ export const taskCreateHandler: ActionHandler<SimilarActiveTask[], TaskCreateLlm
         limit: SIMILAR_TASKS_LIMIT,
       });
     } catch (error) {
+      const meta = extractErrorMeta(error);
       console.warn(
         "[command-run] similar tasks retrieval failed, continuing without matches:",
-        error instanceof Error ? error.message : error,
+        meta.message,
       );
+      recordError({
+        source: "command_run",
+        stage: "taskCreate.retrieve",
+        code: meta.code,
+        message: meta.message,
+        severity: "error",
+        details: meta.details,
+      });
       return [];
     }
   },

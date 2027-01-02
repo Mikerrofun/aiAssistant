@@ -346,7 +346,7 @@ describe("validateTaskDraft", () => {
     expect(updated.payload.missingFields).toEqual([]);
   });
 
-  it("adds non-blocking duplicate warnings and prioritizes sameOrNearDate within ±2 days (max 3)", () => {
+  it("adds a single non-blocking duplicate warning for >= 0.8 similarity prioritizing sameOrNearDate within ±2 days", () => {
     const similarTasks: SimilarActiveTask[] = [
       {
         id: "task-far-high",
@@ -366,7 +366,7 @@ describe("validateTaskDraft", () => {
         dueDate: "2027-01-06",
         dueTime: null,
         status: "IN_PROGRESS",
-        score: 0.6,
+        score: 0.86,
       },
       {
         id: "task-same",
@@ -376,27 +376,17 @@ describe("validateTaskDraft", () => {
         dueDate: "2027-01-05",
         dueTime: null,
         status: "IN_PROGRESS",
-        score: 0.55,
+        score: 0.82,
       },
       {
-        id: "task-fourth",
+        id: "task-below-threshold",
         projectId: "proj-impact",
-        title: "Ещё одна похожая задача",
-        assignee: null,
-        dueDate: "2027-01-25",
-        dueTime: null,
-        status: "IN_PROGRESS",
-        score: 0.56,
-      },
-      {
-        id: "task-low-score",
-        projectId: "proj-impact",
-        title: "Слабое совпадение",
+        title: "Ниже порога 0.8",
         assignee: null,
         dueDate: "2027-01-05",
         dueTime: null,
         status: "IN_PROGRESS",
-        score: 0.4,
+        score: 0.79,
       },
     ];
 
@@ -409,15 +399,18 @@ describe("validateTaskDraft", () => {
     });
 
     expect(proposal.status).toBe("PENDING");
-    expect(proposal.payload.warnings).toHaveLength(3);
-    expect(proposal.payload.warnings.map((w) => w.taskId)).toEqual([
-      "task-near",
-      "task-same",
-      "task-far-high",
-    ]);
+    expect(proposal.payload.warnings).toHaveLength(1);
+    expect(proposal.payload.warnings[0].taskId).toBe("task-near");
     expect(proposal.payload.warnings[0].sameOrNearDate).toBe(true);
-    expect(proposal.payload.warnings[1].sameOrNearDate).toBe(true);
-    expect(proposal.payload.warnings[2].sameOrNearDate).toBe(false);
-    expect(proposal.candidates.filter((c) => c.kind === "similar_task")).toHaveLength(3);
+    expect(proposal.candidates.filter((c) => c.kind === "similar_task")).toHaveLength(1);
+
+    const belowThresholdOnly = validateTaskDraft({
+      draft: makeDraft({ dueDate: "2027-01-05" }),
+      router: makeRouter(),
+      projects,
+      similarTasks: [similarTasks[3]],
+      now,
+    });
+    expect(belowThresholdOnly.payload.warnings).toEqual([]);
   });
 });

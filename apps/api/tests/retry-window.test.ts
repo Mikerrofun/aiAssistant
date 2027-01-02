@@ -63,7 +63,7 @@ describe("withRetry", () => {
     expect(calls).toBe(1);
   });
 
-  it("uses 1 second pause by default", async () => {
+  it("uses 1.5 second pause by default and caps backoff at 2 seconds", async () => {
     let calls = 0;
     const promise = withRetry(async () => {
       calls++;
@@ -71,13 +71,28 @@ describe("withRetry", () => {
       return calls;
     });
 
-    await vi.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(1499);
     expect(calls).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
     await expect(promise).resolves.toBe(2);
+
+    let cappedCalls = 0;
+    const cappedPromise = withRetry(
+      async () => {
+        cappedCalls++;
+        if (cappedCalls === 1) throw new AdapterError("net", "reset", { retryable: true });
+        return cappedCalls;
+      },
+      { attempts: 2, delayMs: 10_000 },
+    );
+
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(cappedCalls).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(cappedPromise).resolves.toBe(2);
   });
 
-  it("withDbRetry makes three attempts with a 1 second pause for Postgres connection errors", async () => {
+  it("withDbRetry makes three attempts with a 1.5 second pause for Postgres connection errors", async () => {
     let calls = 0;
     const pgError = Object.assign(new Error("connection terminated"), { code: "57P03" });
     const promise = withDbRetry(async () => {
@@ -88,11 +103,11 @@ describe("withRetry", () => {
 
     await vi.advanceTimersByTimeAsync(0);
     expect(calls).toBe(1);
-    await vi.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(1499);
     expect(calls).toBe(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(calls).toBe(2);
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(1500);
     await assertion;
     expect(calls).toBe(3);
   });

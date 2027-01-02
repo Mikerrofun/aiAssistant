@@ -1,5 +1,6 @@
 import type { ZodType, ZodTypeDef } from "zod";
 import type { ChatMessage, LlmCallModel } from "@/features/assistant/voice-input/validation-run/llm-run/types";
+import { extractErrorMeta, recordError } from "@/shared/lib/error-logger";
 import { CommandPipelineError, ConfigError } from "@/shared/lib/errors";
 import { COMMAND_JSON_MAX_ATTEMPTS } from "../model/config";
 import { extractJsonObject } from "./json-extract";
@@ -35,6 +36,19 @@ export async function callStructuredLlm<T>(input: {
       costUsd = addNullableCost(costUsd, response.usage?.costUsd);
     } catch (error) {
       if (error instanceof ConfigError) throw error;
+      const meta = extractErrorMeta(error);
+      recordError({
+        source: "llm",
+        stage: input.stageLabel,
+        code: meta.code,
+        message: `${input.stageLabel}: LLM call failed (${meta.message})`,
+        severity: "error",
+        details: {
+          ...meta.details,
+          attempt,
+          maxAttempts,
+        },
+      });
       throw new CommandPipelineError(
         "command_failed",
         `${input.stageLabel}: LLM call failed (${error instanceof Error ? error.message : "unknown"})`,
@@ -48,20 +62,44 @@ export async function callStructuredLlm<T>(input: {
         return { data: validated.data, costUsd, errors };
       }
 
+      const issues = validated.error.issues
+        .slice(0, 4)
+        .map((issue) => `${issue.path.join(".") || "root"}: ${issue.message}`)
+        .join("; ");
       errors.push("invalid_schema");
+      recordError({
+        source: "llm",
+        stage: input.stageLabel,
+        code: "invalid_schema",
+        message: `${input.stageLabel}: schema validation failed (${issues})`,
+        severity: attempt < maxAttempts ? "warn" : "error",
+        details: {
+          attempt,
+          maxAttempts,
+          issues,
+        },
+      });
       if (attempt < maxAttempts) {
-        const issues = validated.error.issues
-          .slice(0, 4)
-          .map((issue) => `${issue.path.join(".") || "root"}: ${issue.message}`)
-          .join("; ");
         messages.push({ role: "assistant", content: rawContent });
         messages.push({
           role: "user",
           content: `Ответ не прошёл проверку схемы (${issues}). Верни только валидный JSON строго по схеме, без пояснений.`,
         });
       }
-    } catch {
+    } catch (parseError) {
       errors.push("invalid_json");
+      recordError({
+        source: "llm",
+        stage: input.stageLabel,
+        code: "invalid_json",
+        message: `${input.stageLabel}: invalid JSON response`,
+        severity: attempt < maxAttempts ? "warn" : "error",
+        details: {
+          attempt,
+          maxAttempts,
+          parseError: parseError instanceof Error ? parseError.message : String(parseError),
+        },
+      });
       if (attempt < maxAttempts) {
         messages.push({ role: "assistant", content: rawContent });
         messages.push({

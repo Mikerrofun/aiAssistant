@@ -275,7 +275,7 @@ describe("LLM fallback chain", () => {
     });
 
     const promise = claudeHubLlm({ messages: [{ role: "user", content: "test" }] });
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(1500);
     const result = await promise;
 
     expect(primaryAttempts).toBe(2);

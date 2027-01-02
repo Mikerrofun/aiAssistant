@@ -4,6 +4,7 @@ import type {
   SttTranscriptionResult,
   SttUsage,
 } from "@/features/assistant/voice-input/model/types";
+import { extractErrorMeta, recordError } from "@/shared/lib/error-logger";
 import { AdapterError } from "@/shared/lib/errors";
 import { getSttConfig, type SttConfig } from "./config";
 
@@ -174,11 +175,42 @@ export const whisperStt: SttAdapter = {
           };
         } catch (error) {
           lastError = error;
-          errors.push(sttErrorLabel(error));
+          const label = sttErrorLabel(error);
+          errors.push(label);
+          const meta = extractErrorMeta(error);
+          recordError({
+            source: "stt",
+            stage: "speechToText",
+            code: label,
+            message: meta.message,
+            severity: "warn",
+            details: {
+              ...meta.details,
+              model: candidate.model.id,
+              provider: candidate.provider,
+              attempt: attempt + 1,
+              attempts,
+            },
+          });
         }
       }
     }
 
-    throw lastError ?? new AdapterError("stt_failed", "No STT provider succeeded");
+    const finalError = lastError ?? new AdapterError("stt_failed", "No STT provider succeeded");
+    const finalMeta = extractErrorMeta(finalError);
+    recordError({
+      source: "stt",
+      stage: "speechToText",
+      code: "stt_failed",
+      message: finalMeta.message,
+      severity: "error",
+      details: {
+        ...finalMeta.details,
+        attemptedProviders,
+        requests,
+        errors,
+      },
+    });
+    throw finalError;
   },
 };

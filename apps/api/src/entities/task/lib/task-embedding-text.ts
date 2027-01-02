@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { TaskRecord } from "../model/types";
 
 export type TaskEmbeddingTextInput = {
@@ -44,11 +43,6 @@ export function buildTaskEmbeddingText(input: TaskEmbeddingTextInput): string {
   }
 
   return parts.join("\n");
-}
-
-export function computeTaskEmbeddingHash(text: string): string {
-  const normalized = text.replace(/\r\n/g, "\n").trim();
-  return createHash("sha256").update(normalized, "utf8").digest("hex");
 }
 
 export function hasTaskEmbeddingInputChanged(

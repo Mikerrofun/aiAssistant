@@ -38,7 +38,7 @@ function validateVector(raw: unknown, expectedDimensions: number): number[] {
     throw new AdapterError(
       "invalid_embedding_response",
       `Embedding dimension mismatch: expected ${expectedDimensions}, got ${Array.isArray(raw) ? raw.length : "non-array"}`,
-      { retryable: false },
+      { retryable: true },
     );
   }
   const vector: number[] = new Array(expectedDimensions);
@@ -48,7 +48,7 @@ function validateVector(raw: unknown, expectedDimensions: number): number[] {
       throw new AdapterError(
         "invalid_embedding_response",
         "Embedding response contains non-finite value",
-        { retryable: false },
+        { retryable: true },
       );
     }
     vector[i] = num;
@@ -98,7 +98,7 @@ async function requestEmbeddings(
       throw new AdapterError(
         "invalid_embedding_response",
         `OpenRouter embeddings count mismatch: expected ${texts.length}, got ${Array.isArray(body.data) ? body.data.length : 0}`,
-        { retryable: false },
+        { retryable: true },
       );
     }
 
@@ -115,7 +115,7 @@ async function requestEmbeddings(
         throw new AdapterError(
           "invalid_embedding_response",
           "OpenRouter embeddings returned non-contiguous indices",
-          { retryable: false },
+          { retryable: true },
         );
       }
       embeddings.push(validateVector(ordered[i].embedding, config.dimensions));
@@ -154,6 +154,14 @@ export async function embedTexts(
   const resolvedConfig = config ?? getEmbeddingConfig();
   return withRetry(() => requestEmbeddings(texts, resolvedConfig), {
     attempts: resolvedConfig.retryAttempts,
+    errorContext: {
+      source: "embeddings",
+      stage: "embeddings.request",
+      details: {
+        model: resolvedConfig.model,
+        batchSize: texts.length,
+      },
+    },
   });
 }
 

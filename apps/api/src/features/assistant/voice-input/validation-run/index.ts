@@ -1,6 +1,7 @@
 import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
 import { promptsRepository } from "@/entities/prompt/api/prompts.repository";
 import { claudeHubLlm } from "@/integrations/llm/openai-compatible-llm";
+import { recordError } from "@/shared/lib/error-logger";
 import { TranscriptPipelineError } from "@/shared/lib/errors";
 import { runAutofix } from "../lib/autofix";
 import { hasViolation } from "../lib/autofix/validate";
@@ -105,8 +106,21 @@ export async function runValidationRun(
     validationRun: llmRun.usage.costUsd,
   };
   const errors = [...(llmErrorCode ? [llmErrorCode] : []), ...llmRun.errors];
+  const uniqueErrors = [...new Set(errors)];
+  for (const errCode of uniqueErrors) {
+    recordError({
+      source: "validation_run",
+      stage: "validationRun",
+      code: errCode,
+      message: `validationRun reported ${errCode}`,
+      severity: "warn",
+      details: {
+        diffOutcome: diffApply.outcome,
+      },
+    });
+  }
   const pipelineStats: PipelineStats =
-    errors.length > 0 ? { validationRun: [...new Set(errors)] } : {};
+    uniqueErrors.length > 0 ? { validationRun: uniqueErrors } : {};
 
   return resultWithSteps(
     finalizeTranscript({

@@ -166,7 +166,7 @@ export function getEmbeddingConfig(): EmbeddingConfig {
     apiKey: requireEnv("OPENROUTER_EMBEDING_KEY"),
     model: MODEL_CATALOG["qwen/qwen3-embedding-8b"].id,
     dimensions: TASK_EMBEDDING_DIMENSIONS,
-    timeoutMs: Math.max(1, Math.floor(optionalNumber("EMBEDDING_TIMEOUT_MS", 15_000))),
-    retryAttempts: Math.max(1, Math.floor(optionalNumber("EMBEDDING_RETRY_ATTEMPTS", 2))),
+    timeoutMs: Math.max(1, Math.floor(optionalNumber("EMBEDDING_TIMEOUT_MS", 5_000))),
+    retryAttempts: Math.max(1, Math.floor(optionalNumber("EMBEDDING_RETRY_ATTEMPTS", 5))),
   };
 }

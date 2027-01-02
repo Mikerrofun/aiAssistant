@@ -1,6 +1,7 @@
 import { remindersRepository } from "@/entities/reminder/api/reminders.repository";
 import { searchActiveTasks } from "@/entities/task/api/task-search.service";
 import type { ChatMessage } from "@/features/assistant/voice-input/validation-run/llm-run/types";
+import { extractErrorMeta, recordError } from "@/shared/lib/error-logger";
 import { CommandPipelineError } from "@/shared/lib/errors";
 import { buildCalendar, formatCalendarForPrompt } from "../../lib/calendar";
 import { formatRecentContextForPrompt } from "../../lib/format-context";
@@ -103,10 +104,19 @@ export const reminderCreateHandler: ActionHandler<
         };
       });
     } catch (error) {
+      const meta = extractErrorMeta(error);
       console.warn(
         "[command-run] reminder candidate retrieval failed, returning empty list:",
-        error instanceof Error ? error.message : error,
+        meta.message,
       );
+      recordError({
+        source: "command_run",
+        stage: "reminderCreate.retrieve",
+        code: meta.code,
+        message: meta.message,
+        severity: "error",
+        details: meta.details,
+      });
       return [];
     }
   },

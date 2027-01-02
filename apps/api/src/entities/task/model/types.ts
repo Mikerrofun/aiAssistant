@@ -79,7 +79,6 @@ export type TaskEmbeddingSourceRecord = {
   description: string | null;
   assignee: string | null;
   embeddingModel: string | null;
-  embeddingContentHash: string | null;
   hasEmbedding: boolean;
 };
 
@@ -87,6 +86,7 @@ export type TaskEmbeddingBackfillResult = {
   attempted: number;
   updated: number;
   failed: boolean;
+  failedTaskIds?: string[];
   error?: string;
 };
 

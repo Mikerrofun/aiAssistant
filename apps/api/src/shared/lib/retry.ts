@@ -1,10 +1,21 @@
+import { extractErrorMeta, recordError } from "./error-logger";
 import { AdapterError, ConfigError } from "./errors";
+
+export const DEFAULT_RETRY_DELAY_MS = 1500;
+export const MAX_RETRY_DELAY_MS = 2000;
+
+export type RetryErrorContext = {
+  source: string;
+  stage?: string | null;
+  details?: Record<string, unknown>;
+};
 
 export type RetryOptions = {
   attempts?: number;
   delayMs?: number;
   shouldRetry?: (error: unknown) => boolean;
   onRetry?: (error: unknown, nextAttempt: number) => void;
+  errorContext?: RetryErrorContext;
 };
 
 const RETRYABLE_CODES = new Set([
@@ -75,7 +86,8 @@ export function isRetryableDbError(error: unknown): boolean {
 
 export async function withRetry<T>(operation: () => Promise<T>, options: RetryOptions = {}): Promise<T> {
   const attempts = Math.max(1, Math.floor(options.attempts ?? 3));
-  const delayMs = Math.max(0, options.delayMs ?? 1000);
+  const requestedDelayMs = options.delayMs ?? DEFAULT_RETRY_DELAY_MS;
+  const delayMs = Math.min(MAX_RETRY_DELAY_MS, Math.max(0, requestedDelayMs));
   const shouldRetry = options.shouldRetry ?? isRetryableError;
 
   let lastError: unknown;
@@ -89,7 +101,25 @@ export async function withRetry<T>(operation: () => Promise<T>, options: RetryOp
 
       const errorName = error instanceof Error ? error.name : "UnknownError";
       const errorCode = getErrorCode(error);
-      console.warn(`[retry] attempt ${attempt}/${attempts} failed (${errorName}${errorCode ? `:${errorCode}` : ""}), retrying`);
+      const meta = extractErrorMeta(error);
+      console.warn(
+        `[retry] attempt ${attempt}/${attempts} failed (${errorName}${errorCode ? `:${errorCode}` : ""}), retrying`,
+      );
+      recordError({
+        source: options.errorContext?.source ?? "retry",
+        stage: options.errorContext?.stage,
+        code: meta.code,
+        message: meta.message,
+        severity: "warn",
+        details: {
+          ...meta.details,
+          ...(options.errorContext?.details ?? {}),
+          attempt,
+          maxAttempts: attempts,
+          delayMs,
+          retrying: true,
+        },
+      });
       options.onRetry?.(error, attempt + 1);
       if (delayMs > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
@@ -103,7 +133,11 @@ export async function withRetry<T>(operation: () => Promise<T>, options: RetryOp
 export async function withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
   return withRetry(operation, {
     attempts: 3,
-    delayMs: 1000,
+    delayMs: DEFAULT_RETRY_DELAY_MS,
     shouldRetry: isRetryableDbError,
+    errorContext: {
+      source: "db",
+      stage: "db.retry",
+    },
   });
 }

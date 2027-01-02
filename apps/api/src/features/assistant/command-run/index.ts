@@ -7,6 +7,7 @@ import { searchActiveTasks } from "@/entities/task/api/task-search.service";
 import { tasksRepository } from "@/entities/task/api/tasks.repository";
 import type { AssistantCostBreakdown, PipelineStats } from "@/features/assistant/models/types";
 import { createLlmCallerForCase } from "@/integrations/llm/openai-compatible-llm";
+import { extractErrorMeta, recordError, runWithErrorContext } from "@/shared/lib/error-logger";
 import { ACTION_HANDLERS } from "./handlers/registry";
 import {
   COMMAND_PROMPT_NAMES,
@@ -124,14 +125,16 @@ export async function runCommandRun(
         : Promise.resolve([]),
   ]);
 
-  const routerStep = await runRouter({
-    textAfter: input.textAfter,
-    projects,
-    recentContext,
-    prompts: deps.prompts,
-    callModel: deps.callRouterModel,
-    prefetchedPrompt: prefetched?.routerPrompt,
-  });
+  const routerStep = await runWithErrorContext({ stage: "commandRouter" }, () =>
+    runRouter({
+      textAfter: input.textAfter,
+      projects,
+      recentContext,
+      prompts: deps.prompts,
+      callModel: deps.callRouterModel,
+      prefetchedPrompt: prefetched?.routerPrompt,
+    }),
+  );
 
   const costs: AssistantCostBreakdown = {
     commandRouter: routerStep.costUsd,
@@ -169,10 +172,16 @@ export async function runCommandRun(
 
   const persistStage = input.onStageChange
     ? Promise.resolve(input.onStageChange("proposing", { ...costs })).catch((error) => {
-        console.warn(
-          "[command-run] failed to persist proposing stage:",
-          error instanceof Error ? error.message : error,
-        );
+        const meta = extractErrorMeta(error);
+        console.warn("[command-run] failed to persist proposing stage:", meta.message);
+        recordError({
+          source: "command_run",
+          stage: "proposing",
+          code: meta.code,
+          message: `failed to persist proposing stage: ${meta.message}`,
+          severity: "warn",
+          details: meta.details,
+        });
       })
     : Promise.resolve();
 
@@ -181,14 +190,19 @@ export async function runCommandRun(
 
   if (handler.executionMode === "sequential") {
     // Sequential mode lets retrieve() (including lazy embedding backfill) supply candidates to propose().
-    const [retrievedSequential] = await Promise.all([handler.retrieve(handlerContext), persistStage]);
+    const [retrievedSequential] = await Promise.all([
+      runWithErrorContext({ stage: handler.stageKey }, () => handler.retrieve(handlerContext)),
+      persistStage,
+    ]);
     retrieved = retrievedSequential;
-    proposed = await handler.propose(handlerContext, retrievedSequential);
+    proposed = await runWithErrorContext({ stage: handler.stageKey }, () =>
+      handler.propose(handlerContext, retrievedSequential),
+    );
   } else {
     // Parallel mode overlaps duplicate retrieval with task.create LLM so DB lookups never delay the second call.
     [retrieved, proposed] = await Promise.all([
-      handler.retrieve(handlerContext),
-      handler.propose(handlerContext, []),
+      runWithErrorContext({ stage: handler.stageKey }, () => handler.retrieve(handlerContext)),
+      runWithErrorContext({ stage: handler.stageKey }, () => handler.propose(handlerContext, [])),
       persistStage,
     ]);
   }

@@ -3,7 +3,6 @@ import type { DbExecutor } from "@/entities/assistant-context/api/assistant-cont
 import { remindersRepository } from "@/entities/reminder/api/reminders.repository";
 import { computeRemindAt, normalizeReminderDraft } from "@/entities/reminder/lib/compute-remind-at";
 import type { ReminderRecord } from "@/entities/reminder/model/types";
-import { ensureTaskEmbedding } from "@/entities/task/api/task-embeddings.service";
 import { tasksRepository } from "@/entities/task/api/tasks.repository";
 import type { TaskRecord } from "@/entities/task/model/types";
 import { getDb } from "@/shared/db/client";
@@ -542,14 +541,6 @@ export const pendingActionsRepository = {
 
     switch (outcome.kind) {
       case "applied":
-        // Best-effort embedding call runs strictly after commit so OpenRouter I/O never holds FOR UPDATE locks.
-        if (
-          outcome.actionType === "task.create" &&
-          !outcome.alreadyApplied &&
-          outcome.createdEntity
-        ) {
-          await ensureTaskEmbedding(outcome.createdEntity.id);
-        }
         return {
           pendingAction: outcome.pendingAction,
           createdEntity: outcome.createdEntity,

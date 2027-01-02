@@ -1,6 +1,7 @@
 import { getEmbeddingConfig, type EmbeddingConfig } from "@/integrations/embeddings/config";
 import { openRouterEmbeddingsClient } from "@/integrations/embeddings/openrouter-embeddings";
 import type { EmbeddingsClient } from "@/integrations/embeddings/types";
+import { extractErrorMeta, recordError } from "@/shared/lib/error-logger";
 import { fuseTaskSearchWithRrf } from "../lib/rrf";
 import {
   TASK_SEARCH_CANDIDATES_LIMIT,
@@ -79,51 +80,93 @@ export async function searchActiveTasks(
     }
   }
 
-  // Candidates mode always scans all active non-archived tasks; router projectId acts only as a soft RRF boost.
-  const scopeProjectIds =
-    input.mode === "duplicates"
-      ? input.projectIds && input.projectIds.length > 0
+  const backfill = await deps.backfillMissing();
+
+  // Duplicates mode: simplified semantic-only check with strict cosine similarity floor (>= 0.8).
+  // Tasks that failed backfill keep embedding IS NULL and are naturally skipped in this iteration.
+  if (input.mode === "duplicates") {
+    const scopeProjectIds =
+      input.projectIds && input.projectIds.length > 0
         ? input.projectIds
         : input.projectId
           ? [input.projectId]
-          : undefined
-      : undefined;
+          : undefined;
 
-  const backfill = await deps.backfillMissing();
+    try {
+      const config = deps.getConfig();
+      const queryVec = await deps.embeddings.embedText(query, config);
+      const vectorItems = await deps.tasks.findActiveTasksByVector({
+        embedding: queryVec.embedding,
+        projectIds: scopeProjectIds,
+        limit,
+        minSimilarity: TASK_SEARCH_DUPLICATES_MIN_VECTOR_SIMILARITY,
+      });
 
+      return {
+        items: vectorItems,
+        usedVectorSearch: true,
+        backfill,
+      };
+    } catch (error) {
+      const meta = extractErrorMeta(error);
+      console.warn("[task-search] duplicates vector search failed, returning no duplicates:", meta.message);
+      recordError({
+        source: "task_search",
+        stage: "task_search.duplicates",
+        code: meta.code,
+        message: meta.message,
+        severity: "error",
+        details: {
+          ...meta.details,
+          mode: "duplicates",
+          queryLength: query.length,
+        },
+      });
+      return {
+        items: [],
+        usedVectorSearch: false,
+        backfill,
+      };
+    }
+  }
+
+  // Candidates mode always scans all active non-archived tasks; router projectId acts only as a soft RRF boost.
+  // Even if part of backfill failed, tasks with existing embeddings still participate in vector search,
+  // while unembedded tasks remain searchable via FTS + pg_trgm.
   const textPromise = deps.tasks.findActiveTasksByText({
     query,
-    mode: input.mode,
-    projectIds: scopeProjectIds,
+    mode: "candidates",
     limit: Math.max(limit, TASK_SEARCH_TEXT_TOP_K),
     minTrgmSimilarity: input.minTrgmSimilarity,
   });
 
-  const vectorPromise: Promise<{ items: TaskSearchResult[]; usedVector: boolean }> =
-    backfill.failed
-      ? Promise.resolve({ items: [], usedVector: false })
-      : (async () => {
-          try {
-            const config = deps.getConfig();
-            const queryVec = await deps.embeddings.embedText(query, config);
-            const vectorItems = await deps.tasks.findActiveTasksByVector({
-              embedding: queryVec.embedding,
-              projectIds: scopeProjectIds,
-              limit: Math.max(limit, TASK_SEARCH_VECTOR_TOP_K),
-              minSimilarity:
-                input.mode === "duplicates"
-                  ? TASK_SEARCH_DUPLICATES_MIN_VECTOR_SIMILARITY
-                  : undefined,
-            });
-            return { items: vectorItems, usedVector: true };
-          } catch (error) {
-            console.warn(
-              "[task-search] vector branch failed, falling back to FTS + pg_trgm:",
-              error instanceof Error ? error.message : error,
-            );
-            return { items: [], usedVector: false };
-          }
-        })();
+  const vectorPromise: Promise<{ items: TaskSearchResult[]; usedVector: boolean }> = (async () => {
+    try {
+      const config = deps.getConfig();
+      const queryVec = await deps.embeddings.embedText(query, config);
+      const vectorItems = await deps.tasks.findActiveTasksByVector({
+        embedding: queryVec.embedding,
+        limit: Math.max(limit, TASK_SEARCH_VECTOR_TOP_K),
+      });
+      return { items: vectorItems, usedVector: true };
+    } catch (error) {
+      const meta = extractErrorMeta(error);
+      console.warn("[task-search] vector branch failed, falling back to FTS + pg_trgm:", meta.message);
+      recordError({
+        source: "task_search",
+        stage: "task_search.candidates",
+        code: meta.code,
+        message: meta.message,
+        severity: "error",
+        details: {
+          ...meta.details,
+          mode: "candidates",
+          queryLength: query.length,
+        },
+      });
+      return { items: [], usedVector: false };
+    }
+  })();
 
   const [textItems, vectorResult] = await Promise.all([textPromise, vectorPromise]);
 
@@ -139,10 +182,9 @@ export async function searchActiveTasks(
     vectorItems: vectorResult.items,
     textItems,
     limit,
-    boostProjectId: input.mode === "candidates" ? input.projectId : null,
-    boostProjectIds: input.mode === "candidates" ? input.projectIds : undefined,
-    boostProjectCandidateIds: input.mode === "candidates" ? input.projectCandidateIds : undefined,
-    preserveSimilarityScore: input.mode === "duplicates",
+    boostProjectId: input.projectId,
+    boostProjectIds: input.projectIds,
+    boostProjectCandidateIds: input.projectCandidateIds,
   });
 
   return {
